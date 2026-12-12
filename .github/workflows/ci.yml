@@ -172,6 +172,34 @@ jobs:
         env:
           SHELLCHECK_OPTS: --format=gcc
 
+  coverage:
+    name: coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup component add llvm-tools
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov@0.9.4
+      - run: cargo llvm-cov --workspace --all-features --locked --no-report
+      - name: Write coverage table to the job summary
+        run: |
+          {
+            echo '## Coverage'
+            echo
+            cargo llvm-cov report --json --summary-only | scripts/coverage-summary.sh
+          } >> "$GITHUB_STEP_SUMMARY"
+      - run: cargo llvm-cov report --html --output-dir target/coverage
+      # Downloadable from the run's summary page, and published to Pages from main.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: target/coverage/html
+
   docs:
     name: docs
     runs-on: ubuntu-latest
@@ -184,29 +212,31 @@ jobs:
       - run: cargo doc --workspace --all-features --no-deps --locked
         env:
           RUSTDOCFLAGS: -D warnings
-      # rustdoc writes one directory per crate and no landing page, so link them from one.
-      - name: Write index page
-        run: |
-          rm -f target/doc/.lock
-          {
-            echo '<!DOCTYPE html><meta charset="utf-8"><title>geekrand-rs API docs</title>'
-            echo '<h1>geekrand-rs API docs</h1><ul>'
-            for page in target/doc/*/index.html; do
-              crate=$(basename "$(dirname "$page")")
-              echo "<li><a href=\"$crate/index.html\">$crate</a></li>"
-            done
-            echo '</ul>'
-          } > target/doc/index.html
-      # Downloadable from every run's summary page, and the input to the Pages deploy below.
-      - uses: actions/upload-pages-artifact@v5
+      # Downloadable from the run's summary page, and published to Pages from main.
+      - uses: actions/upload-artifact@v7
         with:
+          name: docs
           path: target/doc
 
   pages:
-    name: publish docs
+    name: publish docs and coverage
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, shear, deny, actionlint, zizmor, typos, taplo, yaml, markdown, shellcheck, docs]
+    needs:
+      - fmt
+      - clippy
+      - test
+      - shear
+      - deny
+      - actionlint
+      - zizmor
+      - typos
+      - taplo
+      - yaml
+      - markdown
+      - shellcheck
+      - coverage
+      - docs
     runs-on: ubuntu-latest
     permissions:
       pages: write  # to publish the site
@@ -215,5 +245,28 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: docs
+          path: site
+      # rustdoc writes one directory per crate and no landing page, so link them from one.
+      - name: Write index page
+        run: |
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>geekrand-rs</title>'
+            echo '<h1>geekrand-rs</h1><h2>API docs</h2><ul>'
+            for page in site/*/index.html; do
+              crate=$(basename "$(dirname "$page")")
+              echo "<li><a href=\"$crate/index.html\">$crate</a></li>"
+            done
+            echo '</ul><h2><a href="coverage/index.html">Test coverage</a></h2>'
+          } > site/index.html
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          path: site/coverage
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
       - id: deployment
         uses: actions/deploy-pages@v5

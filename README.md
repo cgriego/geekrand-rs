@@ -22,8 +22,11 @@ cargo deny check                      # cargo install cargo-deny --locked
 The pre-commit hook and CI also lint the non-Rust files. The tools install with:
 
 ```sh
-brew install actionlint zizmor typos-cli taplo yamllint check-jsonschema markdownlint-cli2
+brew install actionlint zizmor typos-cli taplo yamllint check-jsonschema markdownlint-cli2 cargo-shear
 ```
+
+Test coverage uses `cargo-llvm-cov` (`brew install cargo-llvm-cov` and `rustup component add llvm-tools`).
+CI publishes the API docs and the coverage report to <https://cgriego.github.io/geekrand-rs/>.
 
 `CLAUDE.md` lists every check command.
 

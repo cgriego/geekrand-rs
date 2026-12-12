@@ -36,6 +36,8 @@ cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo deny check
+cargo shear
+cargo llvm-cov --workspace --all-features   # needs `rustup component add llvm-tools`
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 
 # Other files
@@ -49,7 +51,7 @@ zizmor .
 scripts/shellcheck.sh
 ```
 
-CI runs all of these, with pull request annotations where the tool supports them, and publishes the docs to
-GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the tests before Claude finishes.
-The pre-commit hook (`.githooks/`) runs fmt and clippy, plus each linter whose files are staged; enable it with
-`git config core.hooksPath .githooks`.
+CI runs all of these, with pull request annotations where the tool supports them, and publishes the docs and
+the coverage report to GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the
+tests before Claude finishes. The pre-commit hook (`.githooks/`) runs fmt and clippy, plus each linter whose
+files are staged; enable it with `git config core.hooksPath .githooks`.
