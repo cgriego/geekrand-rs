@@ -115,17 +115,27 @@ impl Thing {
 
     /// For an expansion, links to the games it expands. BGG marks these as inbound expansion links.
     pub fn expands(&self) -> impl Iterator<Item = &Link> {
-        self.links
-            .iter()
-            .filter(|link| matches!(link.target, LinkTarget::Expansion(_)) && link.inbound)
+        self.expansion_links(Direction::Inbound)
     }
 
     /// For a base game, links to its expansions.
     pub fn expansions(&self) -> impl Iterator<Item = &Link> {
-        self.links
-            .iter()
-            .filter(|link| matches!(link.target, LinkTarget::Expansion(_)) && !link.inbound)
+        self.expansion_links(Direction::Outbound)
     }
+
+    fn expansion_links(&self, direction: Direction) -> impl Iterator<Item = &Link> {
+        let inbound = direction == Direction::Inbound;
+        self.links.iter().filter(move |link| {
+            matches!(link.target, LinkTarget::Expansion(_)) && link.inbound == inbound
+        })
+    }
+}
+
+/// Which end of a [`Link`] a thing is on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Direction {
+    Inbound,
+    Outbound,
 }
 
 // Private mirrors of BGG's XML; see `collection.rs` for the pattern.
