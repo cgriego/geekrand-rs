@@ -1,0 +1,317 @@
+//! The `/xmlapi2/thing` endpoint: details for one or more games by id.
+
+use serde::Deserialize;
+
+use crate::Error;
+
+/// Details for one game or expansion.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Thing {
+    pub id: u32,
+    pub kind: ThingKind,
+    /// The primary name.
+    pub name: String,
+    /// Negative for BCE.
+    pub year_published: Option<i32>,
+    pub image: Option<String>,
+    pub thumbnail: Option<String>,
+    pub min_players: Option<u32>,
+    pub max_players: Option<u32>,
+    /// In minutes.
+    pub playing_time: Option<u32>,
+    pub min_age: Option<u32>,
+    /// Overall board game rank. Needs `stats=1`; `None` when BGG says "Not Ranked".
+    pub rank: Option<u32>,
+    /// For an expansion, the games it expands.
+    pub expands: Vec<ThingRef>,
+}
+
+/// What kind of thing an id refers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ThingKind {
+    BoardGame,
+    Expansion,
+    /// Accessories, video games and anything else.
+    Other,
+}
+
+/// A reference to another thing, as found in `<link>` elements.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThingRef {
+    pub id: u32,
+    pub name: String,
+}
+
+impl Thing {
+    /// Parses the body of a thing response, which holds one `<item>` per requested id
+    /// that BGG knows about. Unknown ids are left out rather than reported.
+    ///
+    /// BGG uses 0 for unknown numbers, so 0 becomes `None`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Api`] if BGG sent an `<errors>` document, or [`Error::Parse`] if `xml`
+    /// isn't a thing document.
+    pub fn list_from_xml(xml: &str) -> Result<Vec<Self>, Error> {
+        let raw: RawItems = crate::xml::parse(xml)?;
+        Ok(raw.items.into_iter().map(Self::from).collect())
+    }
+}
+
+// Private mirrors of BGG's XML; see `collection.rs` for the pattern. Most values in a thing
+// response live in a `value` attribute: `<minplayers value="3"/>`.
+
+#[derive(Deserialize)]
+struct RawItems {
+    #[serde(rename = "item", default)]
+    items: Vec<RawItem>,
+}
+
+#[derive(Deserialize)]
+struct RawItem {
+    #[serde(rename = "@type")]
+    kind: String,
+    #[serde(rename = "@id")]
+    id: u32,
+    image: Option<String>,
+    thumbnail: Option<String>,
+    #[serde(rename = "name")]
+    names: Vec<RawName>,
+    #[serde(rename = "yearpublished")]
+    year_published: Option<RawValue<i32>>,
+    #[serde(rename = "minplayers")]
+    min_players: Option<RawValue<u32>>,
+    #[serde(rename = "maxplayers")]
+    max_players: Option<RawValue<u32>>,
+    #[serde(rename = "playingtime")]
+    playing_time: Option<RawValue<u32>>,
+    #[serde(rename = "minage")]
+    min_age: Option<RawValue<u32>>,
+    #[serde(rename = "link", default)]
+    links: Vec<RawLink>,
+    statistics: Option<RawStatistics>,
+}
+
+/// `<name type="primary" sortindex="1" value="Dominion"/>`
+#[derive(Deserialize)]
+struct RawName {
+    #[serde(rename = "@type")]
+    kind: String,
+    #[serde(rename = "@value")]
+    value: String,
+}
+
+/// Any element whose content is a `value` attribute.
+#[derive(Deserialize)]
+struct RawValue<T> {
+    #[serde(rename = "@value")]
+    value: T,
+}
+
+/// `<link type="boardgameexpansion" id="36218" value="Dominion" inbound="true"/>`
+#[derive(Deserialize)]
+struct RawLink {
+    #[serde(rename = "@type")]
+    kind: String,
+    #[serde(rename = "@id")]
+    id: u32,
+    #[serde(rename = "@value")]
+    value: String,
+    #[serde(rename = "@inbound", default)]
+    inbound: bool,
+}
+
+#[derive(Deserialize)]
+struct RawStatistics {
+    ratings: RawRatings,
+}
+
+#[derive(Deserialize)]
+struct RawRatings {
+    ranks: RawRanks,
+}
+
+#[derive(Deserialize)]
+struct RawRanks {
+    #[serde(rename = "rank", default)]
+    ranks: Vec<RawRank>,
+}
+
+/// `<rank type="subtype" name="boardgame" value="22"/>`; `value` may be "Not Ranked".
+#[derive(Deserialize)]
+struct RawRank {
+    #[serde(rename = "@name")]
+    name: String,
+    #[serde(rename = "@value")]
+    value: String,
+}
+
+impl From<RawItem> for Thing {
+    fn from(raw: RawItem) -> Self {
+        let kind = match raw.kind.as_str() {
+            "boardgame" => ThingKind::BoardGame,
+            "boardgameexpansion" => ThingKind::Expansion,
+            _ => ThingKind::Other,
+        };
+
+        let name = raw
+            .names
+            .iter()
+            .find(|name| name.kind == "primary")
+            .or_else(|| raw.names.first())
+            .map_or_default(|name| name.value.clone());
+
+        let rank = raw
+            .statistics
+            .iter()
+            .flat_map(|statistics| &statistics.ratings.ranks.ranks)
+            .find(|rank| rank.name == "boardgame")
+            .and_then(|rank| rank.value.parse().ok());
+
+        // An inbound expansion link on an expansion points at a game it expands.
+        let expands = raw
+            .links
+            .into_iter()
+            .filter(|link| link.kind == "boardgameexpansion" && link.inbound)
+            .map(|link| ThingRef {
+                id: link.id,
+                name: link.value,
+            })
+            .collect();
+
+        Self {
+            id: raw.id,
+            kind,
+            name,
+            year_published: known(raw.year_published),
+            image: raw.image,
+            thumbnail: raw.thumbnail,
+            min_players: known(raw.min_players),
+            max_players: known(raw.max_players),
+            playing_time: known(raw.playing_time),
+            min_age: known(raw.min_age),
+            rank,
+            expands,
+        }
+    }
+}
+
+/// Unwraps a `value` attribute, treating a missing element and BGG's 0 alike as unknown.
+fn known<T: Default + PartialEq>(raw: Option<RawValue<T>>) -> Option<T> {
+    raw.map(|raw| raw.value)
+        .filter(|value| *value != T::default())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
+    const THING_EXPANSION_2013: &str = include_str!("../../../fixtures/thing_expansion_2013.xml");
+
+    #[test]
+    fn parses_base_game() {
+        let things = Thing::list_from_xml(THING_2013).unwrap();
+
+        assert_eq!(
+            things,
+            vec![Thing {
+                id: 37111,
+                kind: ThingKind::BoardGame,
+                name: "Battlestar Galactica".to_string(),
+                year_published: Some(2008),
+                image: Some("http://cf.geekdo-images.com/images/pic354500.jpg".to_string()),
+                thumbnail: Some("http://cf.geekdo-images.com/images/pic354500_t.jpg".to_string()),
+                min_players: Some(3),
+                max_players: Some(6),
+                playing_time: Some(180),
+                min_age: Some(10),
+                rank: Some(22),
+                expands: Vec::new(),
+            }]
+        );
+    }
+
+    #[test]
+    fn parses_expansion() {
+        let thing = Thing::list_from_xml(THING_EXPANSION_2013)
+            .unwrap()
+            .remove(0);
+
+        assert_eq!(thing.kind, ThingKind::Expansion);
+        assert_eq!(thing.name, "Dominion: Seaside");
+        assert_eq!(
+            thing.expands,
+            vec![
+                ThingRef {
+                    id: 36218,
+                    name: "Dominion".to_string(),
+                },
+                ThingRef {
+                    id: 40834,
+                    name: "Dominion: Intrigue".to_string(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn not_ranked_is_none() {
+        let thing = Thing::list_from_xml(THING_EXPANSION_2013)
+            .unwrap()
+            .remove(0);
+
+        assert_eq!(thing.rank, None);
+    }
+
+    #[test]
+    fn zero_and_missing_values_are_none() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="primary" sortindex="1" value="Prototype"/>
+                <yearpublished value="0"/>
+                <minplayers value="0"/>
+                <playingtime value="0"/>
+              </item>
+            </items>"#;
+
+        let thing = Thing::list_from_xml(xml).unwrap().remove(0);
+
+        assert_eq!(thing.year_published, None);
+        assert_eq!(thing.min_players, None);
+        assert_eq!(thing.max_players, None);
+        assert_eq!(thing.playing_time, None);
+        assert_eq!(thing.min_age, None);
+        assert_eq!(thing.rank, None);
+        assert_eq!(thing.image, None);
+    }
+
+    #[test]
+    fn other_kinds_are_other() {
+        let xml = r#"
+            <items>
+              <item type="boardgameaccessory" id="7">
+                <name type="primary" sortindex="1" value="Card Sleeves"/>
+              </item>
+            </items>"#;
+
+        assert_eq!(Thing::list_from_xml(xml).unwrap()[0].kind, ThingKind::Other);
+    }
+
+    #[test]
+    fn unknown_ids_give_an_empty_list() {
+        let things = Thing::list_from_xml(r#"<items termsofuse="x"></items>"#).unwrap();
+
+        assert_eq!(things, Vec::new());
+    }
+
+    #[test]
+    fn rejects_other_documents() {
+        assert!(matches!(
+            Thing::list_from_xml(r#"<items><item type="boardgame"/></items>"#),
+            Err(Error::Parse(_))
+        ));
+    }
+}

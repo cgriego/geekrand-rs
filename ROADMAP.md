@@ -125,7 +125,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   formats after edits, and has a Stop hook that blocks finishing while clippy or the tests fail.
 
 ### Phase 1: `bgg` models and parsing (offline)
-**Status:** in progress. Collection parsing and `<errors>` handling are done.
+**Status:** in progress. Collection and thing parsing and `<errors>` handling are done; fresh fixtures wait on the token.
 
 - Fixtures: the 2013 collection and thing responses from the original. Fresh captures (with `stats=1`) once
   the BGG application is approved, trimmed to a few dozen items.
@@ -134,7 +134,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   `Error::Parse`. Example bodies in tests are marked provisional until real ones are captured.
 - `quick-xml` with the `serialize` feature, plus `serde` derives. Handle BGG quirks: attributes vs
   text nodes, `"Not Ranked"` in a numeric field, missing images, and 0 meaning "unknown".
-- Model "unknown" as `Option<NonZeroU32>`, or a small enum, instead of 0.
+- Model "unknown" as `None` instead of 0 (see decision 10).
 
 ### Phase 2: `bgg` config and secrets
 - `Token::from_file(path)`: trims whitespace and returns a `SecretString`.
@@ -213,3 +213,4 @@ and formatting, and `cargo release` with a changelog.
 | 7 | Phase 1 starts from the 2013 fixtures; 202 handling keys on the status code and error handling on the `<errors>` root element | No token yet, and the docs don't show those bodies. Fresh fixtures get captured with `bgg-cli` once there is a token. |
 | 8 | One shared rate limiter (about 5 s between requests) instead of concurrent fetching | The BGG docs say 500/503 means too many requests and recommend a 5-second wait. |
 | 9 | A registered application token is required | Docs require registration for server use; an unauthenticated request returns 401. Applied 2026-12-12. |
+| 10 | BGG's 0-for-unknown becomes `Option<u32>`, not `Option<NonZeroU32>` | Same guarantee where it matters (no 0 reaches callers) without `.get()` at every use. |
