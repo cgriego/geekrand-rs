@@ -50,3 +50,47 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
+
+  docs:
+    name: docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo doc --workspace --all-features --no-deps --locked
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # rustdoc writes one directory per crate and no landing page, so link them from one.
+      - name: Write index page
+        run: |
+          rm -f target/doc/.lock
+          {
+            echo '<!DOCTYPE html><meta charset="utf-8"><title>geekrand-rs API docs</title>'
+            echo '<h1>geekrand-rs API docs</h1><ul>'
+            for page in target/doc/*/index.html; do
+              crate=$(basename "$(dirname "$page")")
+              echo "<li><a href=\"$crate/index.html\">$crate</a></li>"
+            done
+            echo '</ul>'
+          } > target/doc/index.html
+      # Downloadable from every run's summary page, and the input to the Pages deploy below.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: target/doc
+
+  pages:
+    name: publish docs
+    # Publish only from main, and only once everything else passes.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [fmt, clippy, test, deny, docs]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
