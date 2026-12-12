@@ -1,0 +1,7 @@
+# rustup reads this file and uses exactly this toolchain in this directory, locally and in CI.
+# To upgrade: change the version, then run `cargo clippy --workspace --all-targets` and fix
+# any new lints.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

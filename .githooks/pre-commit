@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Fast checks before every commit. Enabled per clone with:
+#   git config core.hooksPath .githooks
+# Skip in an emergency with `git commit --no-verify`; CI still runs everything.
+set -euo pipefail
+
+echo "pre-commit: cargo fmt --check"
+cargo fmt --all --check
+
+echo "pre-commit: cargo clippy"
+cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings

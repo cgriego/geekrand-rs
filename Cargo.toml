@@ -1,0 +1,29 @@
+# Virtual manifest: groups the crates under one Cargo.lock, target/ and set of settings.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+# Fields every crate inherits with `field.workspace = true`.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+
+# Dependency versions live here once; crates opt in with `dep.workspace = true`.
+# Empty until Phase 1.
+[workspace.dependencies]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# `priority = -1` applies the groups first so the single lints below can override them.
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+# Restriction lints we opt into: prefer handling errors over panicking.
+# Allowed in tests by clippy.toml.
+unwrap_used = "warn"
+expect_used = "warn"
+dbg_macro = "warn"
+todo = "warn"

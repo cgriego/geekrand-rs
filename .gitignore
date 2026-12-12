@@ -1,0 +1,15 @@
+/target
+
+# Secrets: the BGG token lives in .secrets/bgg_token locally and is never committed.
+.secrets/
+*.token
+bgg_token
+
+# Claude Code per-user settings
+.claude/settings.local.json
+
+.DS_Store
+
+# Local-only notes and personal Claude instructions
+CLAUDE.local.md
+notes/
