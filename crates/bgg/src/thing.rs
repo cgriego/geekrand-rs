@@ -4,8 +4,9 @@ use std::num::{NonZeroI32, NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
 use serde::Deserialize;
+use url::Url;
 
-use crate::xml::{Value, invalid, known, minutes};
+use crate::xml::{Value, invalid, known, minutes, url};
 use crate::{Error, Name, ThingId};
 
 /// Details for one game or expansion.
@@ -20,8 +21,8 @@ pub struct Thing {
     pub alternate_names: Vec<Name>,
     /// Negative for BCE.
     pub year_published: Option<NonZeroI32>,
-    pub image: Option<String>,
-    pub thumbnail: Option<String>,
+    pub image: Option<Url>,
+    pub thumbnail: Option<Url>,
     pub min_players: Option<NonZeroU32>,
     pub max_players: Option<NonZeroU32>,
     pub playing_time: Option<Duration>,
@@ -195,8 +196,8 @@ impl TryFrom<RawItem> for Thing {
             name,
             alternate_names,
             year_published: known(raw.year_published),
-            image: raw.image,
-            thumbnail: raw.thumbnail,
+            image: url(raw.image)?,
+            thumbnail: url(raw.thumbnail)?,
             min_players: known(raw.min_players),
             max_players: known(raw.max_players),
             playing_time: minutes(raw.playing_time),
@@ -319,8 +320,12 @@ mod tests {
                     name("太空堡垒卡拉狄加", 1),
                 ],
                 year_published: NonZero::new(2008),
-                image: Some("http://cf.geekdo-images.com/images/pic354500.jpg".to_string()),
-                thumbnail: Some("http://cf.geekdo-images.com/images/pic354500_t.jpg".to_string()),
+                image: Some(
+                    Url::parse("http://cf.geekdo-images.com/images/pic354500.jpg").unwrap()
+                ),
+                thumbnail: Some(
+                    Url::parse("http://cf.geekdo-images.com/images/pic354500_t.jpg").unwrap()
+                ),
                 min_players: NonZero::new(3),
                 max_players: NonZero::new(6),
                 playing_time: Some(Duration::from_mins(180)),

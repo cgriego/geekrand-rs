@@ -7,6 +7,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use url::Url;
 
 use crate::Error;
 
@@ -63,6 +64,20 @@ pub(crate) fn minutes(raw: Option<Value<u32>>) -> Option<Duration> {
     known(raw).map(|minutes: NonZeroU32| Duration::from_mins(minutes.get().into()))
 }
 
+/// Parses an optional URL element. BGG has sent protocol-relative URLs (`//cf.geekdo-images.com/…`),
+/// which are taken as `https`.
+pub(crate) fn url(raw: Option<String>) -> Result<Option<Url>, Error> {
+    raw.map(|raw| {
+        let absolute = if raw.starts_with("//") {
+            format!("https:{raw}")
+        } else {
+            raw
+        };
+        Url::parse(&absolute).map_err(|_| invalid(&format!("invalid URL {absolute:?}")))
+    })
+    .transpose()
+}
+
 /// `<errors><error><message>…</message></error></errors>`
 #[derive(Deserialize)]
 struct RawErrors {
@@ -91,6 +106,42 @@ mod tests {
     struct Greeting {
         #[serde(rename = "@name")]
         name: String,
+    }
+
+    #[test]
+    fn parses_absolute_url() {
+        let parsed = url(Some(
+            "http://cf.geekdo-images.com/images/pic1.jpg".to_string(),
+        ))
+        .unwrap();
+
+        assert_eq!(
+            parsed.map(String::from).as_deref(),
+            Some("http://cf.geekdo-images.com/images/pic1.jpg")
+        );
+    }
+
+    #[test]
+    fn protocol_relative_url_becomes_https() {
+        let parsed = url(Some("//cf.geekdo-images.com/images/pic1.jpg".to_string())).unwrap();
+
+        assert_eq!(
+            parsed.map(String::from).as_deref(),
+            Some("https://cf.geekdo-images.com/images/pic1.jpg")
+        );
+    }
+
+    #[test]
+    fn missing_url_is_none() {
+        assert_eq!(url(None).unwrap(), None);
+    }
+
+    #[test]
+    fn invalid_url_is_a_parse_error() {
+        assert!(matches!(
+            url(Some("not a url".to_string())),
+            Err(Error::Parse(_))
+        ));
     }
 
     #[test]

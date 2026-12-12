@@ -3,7 +3,9 @@
 use std::num::{NonZeroI32, NonZeroUsize};
 
 use serde::Deserialize;
+use url::Url;
 
+use crate::xml::url;
 use crate::{Error, Name, ThingId};
 
 /// A user's collection.
@@ -23,8 +25,8 @@ pub struct CollectionItem {
     pub name: Name,
     /// Negative for BCE (Go is -2200).
     pub year_published: Option<NonZeroI32>,
-    pub image: Option<String>,
-    pub thumbnail: Option<String>,
+    pub image: Option<Url>,
+    pub thumbnail: Option<Url>,
     pub num_plays: u32,
 }
 
@@ -37,11 +39,11 @@ impl Collection {
     /// username), or [`Error::Parse`] if `xml` isn't a collection document.
     pub fn from_xml(xml: &str) -> Result<Self, Error> {
         let raw: RawItems = crate::xml::parse(xml)?;
-        Ok(raw.into())
+        raw.try_into()
     }
 }
 
-// Private mirrors of BGG's XML. Serde fills these in, then `From` converts them to the public
+// Private mirrors of BGG's XML. Serde fills these in, then `TryFrom` converts them to the public
 // types above, so XML details (attributes vs elements, `<name>` wrappers) stay out of the API.
 
 #[derive(Deserialize)]
@@ -74,12 +76,18 @@ struct RawName {
     value: String,
 }
 
-impl From<RawItems> for Collection {
-    fn from(raw: RawItems) -> Self {
-        Self {
+impl TryFrom<RawItems> for Collection {
+    type Error = Error;
+
+    fn try_from(raw: RawItems) -> Result<Self, Error> {
+        Ok(Self {
             total_items: raw.total_items,
-            items: raw.items.into_iter().map(CollectionItem::from).collect(),
-        }
+            items: raw
+                .items
+                .into_iter()
+                .map(CollectionItem::try_from)
+                .collect::<Result<_, _>>()?,
+        })
     }
 }
 
@@ -92,16 +100,18 @@ impl From<RawName> for Name {
     }
 }
 
-impl From<RawItem> for CollectionItem {
-    fn from(raw: RawItem) -> Self {
-        Self {
+impl TryFrom<RawItem> for CollectionItem {
+    type Error = Error;
+
+    fn try_from(raw: RawItem) -> Result<Self, Error> {
+        Ok(Self {
             id: ThingId::new(raw.object_id),
             name: raw.name.into(),
             year_published: raw.year_published.and_then(NonZeroI32::new),
-            image: raw.image,
-            thumbnail: raw.thumbnail,
+            image: url(raw.image)?,
+            thumbnail: url(raw.thumbnail)?,
             num_plays: raw.num_plays,
-        }
+        })
     }
 }
 
@@ -134,8 +144,12 @@ mod tests {
                     sort_index: NonZero::new(1).unwrap(),
                 },
                 year_published: NonZero::new(1993),
-                image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),
-                thumbnail: Some("http://cf.geekdo-images.com/images/pic1199237_t.jpg".to_string()),
+                image: Some(
+                    Url::parse("http://cf.geekdo-images.com/images/pic1199237.jpg").unwrap()
+                ),
+                thumbnail: Some(
+                    Url::parse("http://cf.geekdo-images.com/images/pic1199237_t.jpg").unwrap()
+                ),
                 num_plays: 0,
             }
         );
