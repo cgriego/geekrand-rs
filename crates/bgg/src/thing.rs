@@ -1,5 +1,7 @@
 //! The `/xmlapi2/thing` endpoint: details for one or more games by id.
 
+use std::time::Duration;
+
 use serde::Deserialize;
 
 use crate::Error;
@@ -20,8 +22,7 @@ pub struct Thing {
     pub thumbnail: Option<String>,
     pub min_players: Option<u32>,
     pub max_players: Option<u32>,
-    /// In minutes.
-    pub playing_time: Option<u32>,
+    pub playing_time: Option<Duration>,
     pub min_age: Option<u32>,
     /// Overall board game rank. Needs `stats=1`; `None` when BGG says "Not Ranked".
     pub rank: Option<u32>,
@@ -193,7 +194,8 @@ impl TryFrom<RawItem> for Thing {
             thumbnail: raw.thumbnail,
             min_players: known(raw.min_players),
             max_players: known(raw.max_players),
-            playing_time: known(raw.playing_time),
+            playing_time: known(raw.playing_time)
+                .map(|minutes| Duration::from_mins(minutes.into())),
             min_age: known(raw.min_age),
             rank: raw
                 .statistics
@@ -297,7 +299,7 @@ mod tests {
                 thumbnail: Some("http://cf.geekdo-images.com/images/pic354500_t.jpg".to_string()),
                 min_players: Some(3),
                 max_players: Some(6),
-                playing_time: Some(180),
+                playing_time: Some(Duration::from_mins(180)),
                 min_age: Some(10),
                 rank: Some(22),
                 links: Vec::new(),
