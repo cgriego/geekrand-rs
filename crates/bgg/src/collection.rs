@@ -1,10 +1,10 @@
 //! The `/xmlapi2/collection` endpoint: the games in a user's collection.
 
-use std::num::NonZeroI32;
+use std::num::{NonZeroI32, NonZeroUsize};
 
 use serde::Deserialize;
 
-use crate::{Error, ThingId};
+use crate::{Error, Name, ThingId};
 
 /// A user's collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +18,7 @@ pub struct Collection {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionItem {
     pub id: ThingId,
-    pub name: String,
+    pub name: Name,
     /// Negative for BCE (Go is -2200).
     pub year_published: Option<NonZeroI32>,
     pub image: Option<String>,
@@ -66,6 +66,8 @@ struct RawItem {
 /// `<name sortindex="1">Agricola</name>`
 #[derive(Deserialize)]
 struct RawName {
+    #[serde(rename = "@sortindex")]
+    sort_index: NonZeroUsize,
     #[serde(rename = "$text")]
     value: String,
 }
@@ -79,11 +81,20 @@ impl From<RawItems> for Collection {
     }
 }
 
+impl From<RawName> for Name {
+    fn from(raw: RawName) -> Self {
+        Self {
+            value: raw.value,
+            sort_index: raw.sort_index,
+        }
+    }
+}
+
 impl From<RawItem> for CollectionItem {
     fn from(raw: RawItem) -> Self {
         Self {
             id: ThingId::new(raw.object_id),
-            name: raw.name.value,
+            name: raw.name.into(),
             year_published: raw.year_published.and_then(NonZeroI32::new),
             image: raw.image,
             thumbnail: raw.thumbnail,
@@ -116,13 +127,29 @@ mod tests {
             collection.items[0],
             CollectionItem {
                 id: ThingId::new(1899),
-                name: "13 Dead End Drive".to_string(),
+                name: Name {
+                    value: "13 Dead End Drive".to_string(),
+                    sort_index: NonZero::new(1).unwrap(),
+                },
                 year_published: NonZero::new(1993),
                 image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),
                 thumbnail: Some("http://cf.geekdo-images.com/images/pic1199237_t.jpg".to_string()),
                 num_plays: 0,
             }
         );
+    }
+
+    #[test]
+    fn keeps_sort_index() {
+        let collection = Collection::from_xml(COLLECTION_2013).unwrap();
+
+        let ares = collection
+            .items
+            .iter()
+            .find(|item| item.name.value == "The Ares Project")
+            .unwrap();
+
+        assert_eq!(ares.name.sort_index.get(), 5);
     }
 
     #[test]

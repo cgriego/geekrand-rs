@@ -1,12 +1,12 @@
 //! The `/xmlapi2/thing` endpoint: details for one or more games by id.
 
-use std::num::{NonZeroI32, NonZeroU32};
+use std::num::{NonZeroI32, NonZeroU32, NonZeroUsize};
 use std::time::Duration;
 
 use serde::Deserialize;
 
 use crate::xml::{Value, invalid, known};
-use crate::{Error, ThingId};
+use crate::{Error, Name, ThingId};
 
 /// Details for one game or expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,9 +14,9 @@ pub struct Thing {
     pub id: ThingId,
     pub kind: ThingKind,
     /// The primary name.
-    pub name: String,
+    pub name: Name,
     /// Every other name BGG lists, such as translated titles.
-    pub alternate_names: Vec<String>,
+    pub alternate_names: Vec<Name>,
     /// Negative for BCE.
     pub year_published: Option<NonZeroI32>,
     pub image: Option<String>,
@@ -144,6 +144,8 @@ struct RawItem {
 struct RawName {
     #[serde(rename = "@type")]
     kind: String,
+    #[serde(rename = "@sortindex")]
+    sort_index: NonZeroUsize,
     #[serde(rename = "@value")]
     value: String,
 }
@@ -222,7 +224,7 @@ impl ThingKind {
 }
 
 /// Separates the one primary name from the alternates.
-fn split_names(names: Vec<RawName>) -> Result<(String, Vec<String>), Error> {
+fn split_names(names: Vec<RawName>) -> Result<(Name, Vec<Name>), Error> {
     let (primary, alternates): (Vec<_>, Vec<_>) =
         names.into_iter().partition(|name| name.kind == "primary");
     let [primary]: [RawName; 1] = primary
@@ -230,9 +232,18 @@ fn split_names(names: Vec<RawName>) -> Result<(String, Vec<String>), Error> {
         .map_err(|_| invalid("thing must have exactly one primary name"))?;
 
     Ok((
-        primary.value,
-        alternates.into_iter().map(|name| name.value).collect(),
+        primary.into(),
+        alternates.into_iter().map(Name::from).collect(),
     ))
+}
+
+impl From<RawName> for Name {
+    fn from(raw: RawName) -> Self {
+        Self {
+            value: raw.value,
+            sort_index: raw.sort_index,
+        }
+    }
 }
 
 impl From<RawLink> for Link {
@@ -293,6 +304,13 @@ mod tests {
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
     const THING_EXPANSION_2013: &str = include_str!("../../../fixtures/thing_expansion_2013.xml");
 
+    fn name(value: &str, sort_index: usize) -> Name {
+        Name {
+            value: value.to_string(),
+            sort_index: NonZero::new(sort_index).unwrap(),
+        }
+    }
+
     #[test]
     fn parses_base_game() {
         let mut things = Thing::list_from_xml(THING_2013).unwrap();
@@ -304,15 +322,15 @@ mod tests {
             vec![Thing {
                 id: ThingId::new(37111),
                 kind: ThingKind::BoardGame,
-                name: "Battlestar Galactica".to_string(),
+                name: name("Battlestar Galactica", 1),
                 alternate_names: vec![
-                    "Battlestar Galactica: Das Brettspiel".to_string(),
-                    "Battlestar Galactica: El juego de tablero".to_string(),
-                    "Battlestar Galactica: Gra planszowa".to_string(),
-                    "Battlestar Galactica: il gioco da tavolo".to_string(),
-                    "Battlestar Galactica: Le Jeu de Plateau".to_string(),
-                    "太空堡垒 卡拉狄加".to_string(),
-                    "太空堡垒卡拉狄加".to_string(),
+                    name("Battlestar Galactica: Das Brettspiel", 1),
+                    name("Battlestar Galactica: El juego de tablero", 1),
+                    name("Battlestar Galactica: Gra planszowa", 1),
+                    name("Battlestar Galactica: il gioco da tavolo", 1),
+                    name("Battlestar Galactica: Le Jeu de Plateau", 1),
+                    name("太空堡垒 卡拉狄加", 1),
+                    name("太空堡垒卡拉狄加", 1),
                 ],
                 year_published: NonZero::new(2008),
                 image: Some("http://cf.geekdo-images.com/images/pic354500.jpg".to_string()),
@@ -336,7 +354,7 @@ mod tests {
             .remove(0);
 
         assert_eq!(thing.kind, ThingKind::Expansion);
-        assert_eq!(thing.name, "Dominion: Seaside");
+        assert_eq!(thing.name.value, "Dominion: Seaside");
     }
 
     #[test]
@@ -456,6 +474,20 @@ mod tests {
         assert_eq!(thing.min_age, None);
         assert_eq!(thing.statistics, None);
         assert_eq!(thing.image, None);
+    }
+
+    #[test]
+    fn keeps_sort_index() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="primary" sortindex="5" value="The Prototype"/>
+              </item>
+            </items>"#;
+
+        let thing = Thing::list_from_xml(xml).unwrap().remove(0);
+
+        assert_eq!(thing.name, name("The Prototype", 5));
     }
 
     #[test]
