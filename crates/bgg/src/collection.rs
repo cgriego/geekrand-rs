@@ -23,7 +23,8 @@ pub struct Collection {
 pub struct CollectionItem {
     pub id: ThingId,
     pub name: Name,
-    /// Negative for BCE (Go is -2200).
+    /// As BGG numbers it: negative for ancient games (Go is -2200). BGG uses 0 for unknown,
+    /// so 0 is `None`.
     pub year_published: Option<NonZeroI32>,
     pub image: Option<Url>,
     pub thumbnail: Option<Url>,

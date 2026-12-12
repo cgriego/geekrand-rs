@@ -19,7 +19,7 @@ pub struct Thing {
     pub name: Name,
     /// Every other name BGG lists, such as translated titles.
     pub alternate_names: Vec<Name>,
-    /// Negative for BCE.
+    /// As BGG numbers it: negative for ancient games. BGG uses 0 for unknown, so 0 is `None`.
     pub year_published: Option<NonZeroI32>,
     pub image: Option<Url>,
     pub thumbnail: Option<Url>,
