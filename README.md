@@ -7,28 +7,16 @@ Work in progress. See [ROADMAP.md](ROADMAP.md) for the roadmap.
 
 ## Development
 
-Requires [rustup](https://rustup.rs). The toolchain version is pinned in `rust-toolchain.toml`
-and installs automatically.
-
 ```sh
-git config core.hooksPath .githooks   # once per clone: runs the checks below that apply to each commit
-
-cargo fmt --all
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo deny check                      # cargo install cargo-deny --locked
+brew bundle                           # the toolchain manager and every check's tool (see Brewfile)
+git config core.hooksPath .githooks   # once per clone: runs the checks that apply to each commit
+just                                  # lists the checks
+just ci                               # runs every check CI runs, test coverage included
+just coverage-open                    # runs coverage and opens the HTML report
 ```
 
-The pre-commit hook and CI also lint the non-Rust files. The tools install with:
-
-```sh
-brew install actionlint zizmor typos-cli taplo yamllint check-jsonschema markdownlint-cli2 cargo-shear
-```
-
-Test coverage uses `cargo-llvm-cov` (`brew install cargo-llvm-cov` and `rustup component add llvm-tools`).
+The Rust toolchain version is pinned in `rust-toolchain.toml` and installs automatically.
 CI publishes the API docs and the coverage report to <https://cgriego.github.io/geekrand-rs/>.
-
-`CLAUDE.md` lists every check command.
 
 ### BGG token
 

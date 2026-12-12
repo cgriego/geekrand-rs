@@ -1,9 +1,14 @@
 #!/usr/bin/env bash
-# Checks before every commit. Enabled per clone with:
+# Checks before every commit, using the justfile's recipes. Enabled per clone with:
 #   git config core.hooksPath .githooks
 # Each linter runs only when files it covers are staged, so most commits stay fast.
 # Skip in an emergency with `git commit --no-verify`; CI still runs everything.
 set -euo pipefail
+
+if ! command -v just >/dev/null; then
+  echo "pre-commit: just isn't installed (brew bundle)" >&2
+  exit 1
+fi
 
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 
@@ -12,50 +17,13 @@ staged_matches() {
   grep -Eq "$1" <<<"$staged"
 }
 
-# check TOOL INSTALL_HINT COMMAND...: runs COMMAND, or refuses the commit if TOOL is missing.
-check() {
-  local tool=$1 hint=$2
-  shift 2
-  if ! command -v "$tool" >/dev/null; then
-    echo "pre-commit: $tool isn't installed ($hint)" >&2
-    exit 1
-  fi
-  echo "pre-commit: $*"
-  "$@"
-}
+recipes=(fmt clippy typos)
+if staged_matches '\.rs$|(^|/)Cargo\.toml$'; then recipes+=(shear); fi
+if staged_matches '\.toml$'; then recipes+=(toml); fi
+if staged_matches '\.ya?ml$'; then recipes+=(yaml); fi
+if staged_matches '^\.github/dependabot\.yml$'; then recipes+=(dependabot); fi
+if staged_matches '\.md$'; then recipes+=(markdown); fi
+if staged_matches '^\.github/'; then recipes+=(actionlint zizmor); fi
+if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$|^justfile$'; then recipes+=(shellcheck); fi
 
-check cargo "https://rustup.rs" cargo fmt --all --check
-check cargo "https://rustup.rs" cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings
-
-if staged_matches '\.rs$|(^|/)Cargo\.toml$'; then
-  check cargo-shear "brew install cargo-shear" cargo shear
-fi
-
-check typos "brew install typos-cli" typos
-
-if staged_matches '^\.github/'; then
-  check actionlint "brew install actionlint" actionlint
-  check zizmor "brew install zizmor" zizmor --offline --quiet .
-fi
-
-if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$'; then
-  check shellcheck "brew install shellcheck" scripts/shellcheck.sh
-fi
-
-if staged_matches '\.toml$'; then
-  check taplo "brew install taplo" env RUST_LOG=warn taplo fmt --check
-  check taplo "brew install taplo" env RUST_LOG=warn taplo lint
-fi
-
-if staged_matches '\.ya?ml$'; then
-  check yamllint "brew install yamllint" yamllint --strict .
-fi
-
-if staged_matches '^\.github/dependabot\.yml$'; then
-  check check-jsonschema "brew install check-jsonschema" \
-    check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
-fi
-
-if staged_matches '\.md$'; then
-  check markdownlint-cli2 "brew install markdownlint-cli2" markdownlint-cli2 '**/*.md'
-fi
+just "${recipes[@]}"

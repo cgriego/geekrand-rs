@@ -22,6 +22,8 @@ it current: tick off phases and add rows to the decisions log.
 - **No `unwrap()`/`expect()`/`panic!` in non-test code** unless an invariant makes it impossible;
   then use `expect("why this can't fail")`.
 - **No `unsafe`** (it's forbidden by the lints).
+- **Coverage stays at 100%** of lines, functions and regions (`just coverage`). Test error paths too: each `?`
+  is a region.
 - **Tests never touch the network.** Use fixtures in `fixtures/` and `wiremock`. Tests that hit the
   real BGG API are `#[ignore]` and run only on request.
 - **Secrets:** the BGG token is read from the file at `BGG_TOKEN_FILE` (default `/etc/secrets/bgg_token`;
@@ -30,28 +32,17 @@ it current: tick off phases and add rows to the decisions log.
 
 ## Commands
 
-```sh
-# Rust
-cargo fmt --all
-cargo clippy --workspace --all-targets --all-features -- -D warnings
-cargo test --workspace --all-features
-cargo deny check
-cargo shear
-cargo llvm-cov --workspace --all-features   # needs `rustup component add llvm-tools`
-RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+Every check is a recipe in the `justfile`; CI jobs, the git hook and the Stop hook call those recipes.
+Add or change a check there, never inline in a workflow or hook. Tools install with `brew bundle`.
 
-# Other files
-typos
-taplo fmt --check && taplo lint
-yamllint --strict .
-check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
-markdownlint-cli2 '**/*.md'
-actionlint
-zizmor .
-scripts/shellcheck.sh
+```sh
+just ci          # every check CI runs, coverage included
+just clippy test # any recipes by name; `just` lists them
+just coverage    # fails below 100% of lines, functions and regions; HTML in target/coverage/html
 ```
 
-CI runs all of these, with pull request annotations where the tool supports them, and publishes the docs and
-the coverage report to GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the
-tests before Claude finishes. The pre-commit hook (`.githooks/`) runs fmt and clippy, plus each linter whose
-files are staged; enable it with `git config core.hooksPath .githooks`.
+CI annotates pull requests with findings where the tool supports it, and publishes the docs and the coverage
+report to GitHub Pages from `main`. The Stop hook (`.claude/hooks/check.sh`) runs `just clippy test` before
+Claude finishes, skipping when no Rust-related file changed since its last pass. The pre-commit hook
+(`.githooks/`) runs fmt, clippy and typos, plus each linter whose files are staged; enable it with
+`git config core.hooksPath .githooks`.

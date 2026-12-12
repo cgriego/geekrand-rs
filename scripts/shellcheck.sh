@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs shellcheck on every shell script in the repository, found by its shebang line.
-# POSIX sh so it also runs in CI's koalaman/shellcheck-alpine image (busybox, no git).
+# Plain POSIX sh and no git, so it runs anywhere shellcheck does.
 set -eu
 
 find . \( -path ./.git -o -path ./target \) -prune -o -type f -print |

@@ -16,9 +16,77 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
 
+# Every check is a recipe in the justfile. Jobs install the tools at pinned versions and run the recipes,
+# so `just ci` locally runs the same commands. Steps marked `!cancelled()` run even after an earlier
+# check fails, so one run reports every problem.
 jobs:
-  fmt:
-    name: rustfmt
+  lint:
+    name: lint (non-Rust files)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0,typos@1.53.0,taplo@0.10.0,shellcheck@0.12.0,zizmor@1.33.1
+      # Not available through install-action, so download the release and check it against its checksums.
+      - name: Install actionlint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: 1.7.12
+        run: |
+          dir="$RUNNER_TEMP/actionlint"
+          gh release download "v$VERSION" --repo rhysd/actionlint --dir "$dir" \
+            --pattern "actionlint_${VERSION}_linux_amd64.tar.gz" --pattern "actionlint_${VERSION}_checksums.txt"
+          cd "$dir"
+          sha256sum --check --ignore-missing "actionlint_${VERSION}_checksums.txt"
+          tar -xzf "actionlint_${VERSION}_linux_amd64.tar.gz" actionlint
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Install yamllint and check-jsonschema
+        run: |
+          pipx install yamllint==1.38.0
+          pipx install check-jsonschema==0.40.0
+      - name: Show tool versions
+        run: |
+          just --version
+          typos --version
+          taplo --version
+          shellcheck --version | sed -n 2p
+          zizmor --version
+          actionlint --version | head -n 1
+          yamllint --version
+          check-jsonschema --version
+      # Turn findings into annotations on the pull request (yamllint and zizmor write them directly).
+      - name: Register problem matchers
+        run: |
+          for matcher in actionlint shellcheck typos; do
+            echo "::add-matcher::.github/matchers/$matcher.json"
+          done
+      - if: ${{ !cancelled() }}
+        run: just typos
+      - if: ${{ !cancelled() }}
+        run: just toml
+      - if: ${{ !cancelled() }}
+        run: just yaml
+      - if: ${{ !cancelled() }}
+        run: just dependabot
+      # `just markdown`, through the action: it bundles markdownlint-cli2 0.24.2 with locked dependencies
+      # and annotates pull requests. The files to lint come from .markdownlint-cli2.yaml.
+      - if: ${{ !cancelled() }}
+        uses: DavidAnson/markdownlint-cli2-action@v25.1.0
+      - if: ${{ !cancelled() }}
+        run: just actionlint
+      - if: ${{ !cancelled() }}
+        run: just zizmor
+        env:
+          # Read-only token for the audits that query GitHub, such as known-vulnerable actions.
+          GH_TOKEN: ${{ github.token }}
+      - if: ${{ !cancelled() }}
+        run: just shellcheck
+
+  rust-lint:
+    name: rustfmt, cargo-deny, cargo-shear
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +94,16 @@ jobs:
           persist-credentials: false
       # rustup is preinstalled on the runner. This installs the toolchain from rust-toolchain.toml.
       - run: rustup toolchain install
-      - run: cargo fmt --all --check
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0,cargo-deny@0.22.3,cargo-shear@1.14.1
+      - run: echo "::add-matcher::.github/matchers/rust.json"
+      - if: ${{ !cancelled() }}
+        run: just fmt
+      - if: ${{ !cancelled() }}
+        run: just deny
+      - if: ${{ !cancelled() }}
+        run: just shear
 
   clippy:
     name: clippy
@@ -37,7 +114,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0
+      - run: echo "::add-matcher::.github/matchers/rust.json"
+      - run: just clippy
 
   test:
     name: test
@@ -48,129 +129,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace --all-features --locked
-
-  shear:
-    name: cargo-shear
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-shear@1.14.1
-      # Fails on dependencies declared in a Cargo.toml but never used.
-      - run: cargo shear
-
-  deny:
-    name: cargo-deny
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@v2
-
-  actionlint:
-    name: actionlint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      # Turns actionlint's output into annotations on the pull request.
-      - run: echo "::add-matcher::.github/matchers/actionlint.json"
-      # The image includes shellcheck, which checks the shell in `run:` steps.
-      - uses: docker://rhysd/actionlint:1.7.12
-        with:
-          args: -color
-
-  zizmor:
-    name: zizmor
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: docker://ghcr.io/zizmorcore/zizmor:1.33.1
-        with:
-          # `github` output becomes annotations on the pull request.
-          args: --format github .
-        env:
-          # Read-only token for the audits that query GitHub, such as known-vulnerable actions.
-          GH_TOKEN: ${{ github.token }}
-
-  typos:
-    name: typos
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      # Reports each misspelling as an annotation on the pull request.
-      - uses: crate-ci/typos@v1.53.0
-
-  taplo:
-    name: taplo
-    runs-on: ubuntu-latest
-    env:
-      RUST_LOG: warn
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Check TOML formatting
-        uses: docker://tamasfe/taplo:0.10.0
-        with:
-          args: fmt --check --diff
-      - name: Lint TOML
-        uses: docker://tamasfe/taplo:0.10.0
-        with:
-          args: lint
-
-  yaml:
-    name: yamllint and dependabot.yml schema
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      # `github` output becomes annotations on the pull request.
-      - run: pipx run --spec yamllint==1.38.0 yamllint --strict --format github .
-      - run: >-
-          pipx run --spec check-jsonschema==0.40.0
-          check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
-
-  markdown:
-    name: markdownlint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      # Bundles markdownlint-cli2 0.24.2 and reports findings as annotations on the pull request.
-      - uses: DavidAnson/markdownlint-cli2-action@v25.1.0
-        with:
-          globs: "**/*.md"
-
-  shellcheck:
-    name: shellcheck
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      # Turns shellcheck's gcc-style output into annotations on the pull request.
-      - run: echo "::add-matcher::.github/matchers/shellcheck.json"
-      # Pinned to match local installs; the runner's own shellcheck is older and misses newer checks.
-      - uses: docker://koalaman/shellcheck-alpine:v0.12.0
-        with:
-          entrypoint: /bin/sh
-          args: scripts/shellcheck.sh
-        env:
-          SHELLCHECK_OPTS: --format=gcc
+          tool: just@1.59.0
+      - run: echo "::add-matcher::.github/matchers/rust.json"
+      - run: just test
 
   coverage:
     name: coverage
@@ -180,22 +143,24 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: rustup component add llvm-tools
       - uses: Swatinem/rust-cache@v2
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-llvm-cov@0.9.4
-      - run: cargo llvm-cov --workspace --all-features --locked --no-report
+          tool: just@1.59.0,cargo-llvm-cov@0.9.4
+      - run: echo "::add-matcher::.github/matchers/rust.json"
+      # Fails below 100% of lines, functions or regions.
+      - run: just coverage
       - name: Write coverage table to the job summary
+        if: ${{ !cancelled() }}
         run: |
           {
             echo '## Coverage'
             echo
-            cargo llvm-cov report --json --summary-only | scripts/coverage-summary.sh
+            just coverage-summary
           } >> "$GITHUB_STEP_SUMMARY"
-      - run: cargo llvm-cov report --html --output-dir target/coverage
       # Downloadable from the run's summary page, and published to Pages from main.
-      - uses: actions/upload-artifact@v7
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
         with:
           name: coverage
           path: target/coverage/html
@@ -209,9 +174,11 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --workspace --all-features --no-deps --locked
-        env:
-          RUSTDOCFLAGS: -D warnings
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@1.59.0
+      - run: echo "::add-matcher::.github/matchers/rust.json"
+      - run: just doc
       # Downloadable from the run's summary page, and published to Pages from main.
       - uses: actions/upload-artifact@v7
         with:
@@ -222,21 +189,7 @@ jobs:
     name: publish docs and coverage
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs:
-      - fmt
-      - clippy
-      - test
-      - shear
-      - deny
-      - actionlint
-      - zizmor
-      - typos
-      - taplo
-      - yaml
-      - markdown
-      - shellcheck
-      - coverage
-      - docs
+    needs: [lint, rust-lint, clippy, test, coverage, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write  # to publish the site
