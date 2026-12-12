@@ -9,4 +9,4 @@ mod xml;
 
 pub use collection::{Collection, CollectionItem};
 pub use error::Error;
-pub use thing::{Link, LinkKind, Statistics, Thing, ThingKind};
+pub use thing::{Link, LinkKind, Statistics, Thing, ThingId, ThingKind};

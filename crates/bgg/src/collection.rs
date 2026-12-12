@@ -4,7 +4,7 @@ use std::num::NonZeroI32;
 
 use serde::Deserialize;
 
-use crate::Error;
+use crate::{Error, ThingId};
 
 /// A user's collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,8 +17,7 @@ pub struct Collection {
 /// One game in a collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionItem {
-    /// BGG's id for the game, shared with the `thing` endpoint.
-    pub id: u32,
+    pub id: ThingId,
     pub name: String,
     /// Negative for BCE (Go is -2200).
     pub year_published: Option<NonZeroI32>,
@@ -83,7 +82,7 @@ impl From<RawItems> for Collection {
 impl From<RawItem> for CollectionItem {
     fn from(raw: RawItem) -> Self {
         Self {
-            id: raw.object_id,
+            id: ThingId(raw.object_id),
             name: raw.name.value,
             year_published: raw.year_published.and_then(NonZeroI32::new),
             image: raw.image,
@@ -116,7 +115,7 @@ mod tests {
         assert_eq!(
             collection.items[0],
             CollectionItem {
-                id: 1899,
+                id: ThingId(1899),
                 name: "13 Dead End Drive".to_string(),
                 year_published: NonZero::new(1993),
                 image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),

@@ -8,10 +8,15 @@ use serde::Deserialize;
 use crate::Error;
 use crate::xml::{Value, invalid, known};
 
+/// BGG's id for a thing (a game, expansion or accessory), shared by the `collection` and `thing`
+/// endpoints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ThingId(pub u32);
+
 /// Details for one game or expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Thing {
-    pub id: u32,
+    pub id: ThingId,
     pub kind: ThingKind,
     /// The primary name.
     pub name: String,
@@ -193,7 +198,7 @@ impl TryFrom<RawItem> for Thing {
         let (name, alternate_names) = split_names(raw.names)?;
 
         Ok(Self {
-            id: raw.id,
+            id: ThingId(raw.id),
             kind: ThingKind::from_type(&raw.kind),
             name,
             alternate_names,
@@ -302,7 +307,7 @@ mod tests {
         assert_eq!(
             things,
             vec![Thing {
-                id: 37111,
+                id: ThingId(37111),
                 kind: ThingKind::BoardGame,
                 name: "Battlestar Galactica".to_string(),
                 alternate_names: vec![
