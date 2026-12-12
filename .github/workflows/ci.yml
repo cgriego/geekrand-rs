@@ -116,6 +116,19 @@ jobs:
         with:
           args: lint
 
+  yaml:
+    name: yamllint and dependabot.yml schema
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # `github` output becomes annotations on the pull request.
+      - run: pipx run --spec yamllint==1.38.0 yamllint --strict --format github .
+      - run: >-
+          pipx run --spec check-jsonschema==0.40.0
+          check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -167,11 +180,11 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, taplo, shellcheck, docs]
+    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, taplo, yaml, shellcheck, docs]
     runs-on: ubuntu-latest
     permissions:
-      pages: write # to publish the site
-      id-token: write # to prove to Pages that this deployment comes from this workflow
+      pages: write  # to publish the site
+      id-token: write  # to prove to Pages that this deployment comes from this workflow
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

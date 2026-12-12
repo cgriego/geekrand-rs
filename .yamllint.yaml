@@ -1,0 +1,13 @@
+# https://yamllint.readthedocs.io/en/stable/configuration.html
+extends: default
+
+ignore-from-file: .gitignore
+
+rules:
+  # GitHub's own examples omit the `---` document start marker.
+  document-start: disable
+  line-length:
+    max: 120
+  truthy:
+    # `on:` is a key GitHub Actions requires, not a boolean.
+    check-keys: false

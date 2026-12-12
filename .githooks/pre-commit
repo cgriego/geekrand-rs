@@ -42,3 +42,12 @@ if staged_matches '\.toml$'; then
   check taplo "brew install taplo" env RUST_LOG=warn taplo fmt --check
   check taplo "brew install taplo" env RUST_LOG=warn taplo lint
 fi
+
+if staged_matches '\.ya?ml$'; then
+  check yamllint "brew install yamllint" yamllint --strict .
+fi
+
+if staged_matches '^\.github/dependabot\.yml$'; then
+  check check-jsonschema "brew install check-jsonschema" \
+    check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
+fi
