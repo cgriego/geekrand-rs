@@ -61,6 +61,17 @@ jobs:
         with:
           args: -color
 
+  shellcheck:
+    name: shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Pinned to match local installs; the runner's own shellcheck is older and misses newer checks.
+      - uses: docker://koalaman/shellcheck-alpine:v0.12.0
+        with:
+          entrypoint: /bin/sh
+          args: scripts/shellcheck.sh
+
   docs:
     name: docs
     runs-on: ubuntu-latest
@@ -93,7 +104,7 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, actionlint, docs]
+    needs: [fmt, clippy, test, deny, actionlint, shellcheck, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write

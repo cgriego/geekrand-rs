@@ -18,3 +18,10 @@ elif grep -q '^\.github/workflows/' < <(git diff --cached --name-only); then
   echo "pre-commit: workflow files changed but actionlint isn't installed (brew install actionlint)" >&2
   exit 1
 fi
+
+if command -v shellcheck >/dev/null; then
+  echo "pre-commit: shellcheck"
+  scripts/shellcheck.sh
+else
+  echo "pre-commit: shellcheck isn't installed (brew install shellcheck); CI will still check" >&2
+fi

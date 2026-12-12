@@ -11,12 +11,13 @@ Requires [rustup](https://rustup.rs). The toolchain version is pinned in `rust-t
 and installs automatically.
 
 ```sh
-git config core.hooksPath .githooks   # once per clone: fmt, clippy and actionlint before each commit
+git config core.hooksPath .githooks   # once per clone: fmt, clippy, actionlint and shellcheck before each commit
 cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo deny check                      # cargo install cargo-deny --locked
-actionlint                            # brew install actionlint
+actionlint                            # brew install actionlint (installs shellcheck too)
+scripts/shellcheck.sh
 ```
 
 ### BGG token
