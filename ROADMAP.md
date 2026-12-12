@@ -45,9 +45,35 @@ Read from `cgriego/geekrand@master`, last commit Aug 2015.
   The collection endpoint with `stats=1` already returns the data, so filtering needs no extra API calls.
 - **Reroll without repeats:** a seedable RNG and a skip list. A seed also gives permalinks to a pick (`?seed=…`).
 - **Show the pick's owner** when several usernames are combined.
-- **Queue every user at once:** send all collection requests up front so BGG queues them in parallel, then poll.
+- **Queue every user before polling:** send each user's first collection request (still rate-limited) so BGG
+  queues them all, then poll, rather than waiting for one user's collection before requesting the next.
 - **JSON output:** `--json` on the CLI and `Accept: application/json` on the web.
-- **Politeness:** limit concurrent BGG requests with a semaphore, plus caching.
+- **Batch thing lookups:** `thing` accepts up to 20 ids per request.
+
+---
+
+## BGG API constraints
+
+From [BGG XML API2](https://boardgamegeek.com/wiki/page/BGG_XML_API2),
+[Using the XML API](https://boardgamegeek.com/using_the_xml_api) (version date 2025-07-02) and the
+[XML API Terms of Use](https://boardgamegeek.com/wiki/page/XML_API_Terms_of_Use), read 2026-12-12.
+
+- **Host:** `https://boardgamegeek.com/xmlapi2/`. Not `www`, which "may interfere with request authorization".
+- **Auth:** a registered application and `Authorization: Bearer <token>` on every request. Without a token
+  the API returns **401**, verified with an unauthenticated `thing` request on 2026-12-12. Approval can take a week or more.
+- **Rate limit:** requests that come too often get **500 or 503**. "A 5-second wait between requests seems to suffice."
+  Requests should come from the server, with results cached and the number of requests kept to a minimum.
+- **Collection:** **202** means the request is queued; retry with a delay until the status isn't 202.
+  `subtype=boardgame` also returns expansions, labelled `boardgame`, and `excludesubtype=boardgameexpansion`
+  removes them. `stats=1` adds rating and ranking info. The docs don't describe the response XML or the error bodies.
+- **Thing:** up to 20 ids per request. `stats=1` adds ranks and ratings.
+- **Terms:**
+  - The license is non-commercial only and BGG can revoke it.
+  - Credit BoardGameGeek by name, and show the "Powered by BGG" logo, linked to BGG, in public-facing uses.
+  - Don't modify the data.
+  - Don't use it to train AI or LLM systems.
+  - Usage must not interfere with BGG's servers.
+- API2 is labelled BETA and "in flux".
 
 ---
 
@@ -70,12 +96,12 @@ geekrand-rs/
 
 Dependencies point one way only: `bgg-cli → bgg ← geekrand ← {geekrand-cli, geekrand-web}`.
 
-- **`bgg`** knows HTTP, XML, tokens, 202/backoff and BGG's error shapes. It exposes typed
-  `Collection`, `CollectionItem`, `Thing` and `BggError`, and knows nothing about picking games.
+- **`bgg`** knows HTTP, XML, tokens, rate limiting, 202/backoff and BGG's error shapes. It exposes typed
+  `Collection`, `CollectionItem`, `Thing` and `Error`, and knows nothing about picking games.
 - **`bgg-cli`** is for exercising the API directly and for capturing fixtures:
   `bgg collection cgriego --json`, `bgg thing 37111 --raw`.
-- **`geekrand`** does the orchestration. It parses the username list, fetches users concurrently,
-  merges and dedupes, picks a game, fetches details, works out "expands owned", and caches.
+- **`geekrand`** does the orchestration. It parses the username list, fetches each user's collection
+  through the client's rate limiter, merges and dedupes, picks a game, fetches details, works out "expands owned", and caches.
   It returns a front-end-neutral `Pick` / `PickOutcome`. It reaches BGG through a trait
   (`CollectionSource`), so tests use an in-memory fake.
 - **Front ends** only parse input and render output.
@@ -99,8 +125,13 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   formats after edits, and has a Stop hook that blocks finishing while clippy or the tests fail.
 
 ### Phase 1: `bgg` models and parsing (offline)
-- Fixtures: the 2013 collection and thing responses from the original, plus hand-written 202 "queued" and
-  invalid-username `<errors>` bodies. Fresh captures (with `stats=1`) once a BGG token is available.
+**Status:** in progress. Collection parsing is done.
+
+- Fixtures: the 2013 collection and thing responses from the original. Fresh captures (with `stats=1`) once
+  the BGG application is approved, trimmed to a few dozen items.
+- The 202 and error bodies aren't documented, so the parser doesn't depend on their wording.
+  A body whose root is `<errors>` becomes `Error::Api` with each `<message>`; anything else unexpected is
+  `Error::Parse`. Example bodies in tests are marked provisional until real ones are captured.
 - `quick-xml` with the `serialize` feature, plus `serde` derives. Handle BGG quirks: attributes vs
   text nodes, `"Not Ranked"` in a numeric field, missing images, and 0 meaning "unknown".
 - Model "unknown" as `Option<NonZeroU32>`, or a small enum, instead of 0.
@@ -108,17 +139,20 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 2: `bgg` config and secrets
 - `Token::from_file(path)`: trims whitespace and returns a `SecretString`.
 - The path comes from `BGG_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_token`, where Render mounts secret files.
-- The `BggError` enum, built with `thiserror`. A test checks that `Debug` output never contains the token.
+- A test checks that `Debug` output never contains the token.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
-- `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, BggError>`
-  and `async fn thing(&self, id) -> Result<Thing, BggError>`.
-- **Retries:** on 202, 429 and 5xx, back off exponentially with a cap and jitter. Stop after a maximum
+- `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
+  and `async fn thing(&self, ids) -> Result<Vec<Thing>, Error>` (up to 20 ids).
+- **Rate limiting:** one limiter shared by every request from the client, spacing requests about 5 seconds apart
+  and configurable for tests. Callers can't bypass it.
+- **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
   number of attempts or a maximum total wait. Honour `Retry-After` when it's present.
+- **401** becomes `Error::Unauthorized`: missing, invalid or revoked token. It's never retried.
 - reqwest with `default-features = false` and `rustls-tls`: no OpenSSL, and a smaller image.
-- **Tests:** `wiremock` scripts the server (202, 202, 200; 429 then 200; `<errors>`), and `tokio::time::pause()`
-  makes backoff tests instant. One live test against the real BGG API is `#[ignore]`.
+- **Tests:** `wiremock` scripts the server (202, 202, 200; 503 then 200; 401; `<errors>`), and
+  `tokio::time::pause()` makes backoff and rate-limit tests instant. One live test against the real BGG API is `#[ignore]`.
 
 ### Phase 4: `bgg-cli`
 - `bgg collection <user> [--expansions] [--raw|--json]` and `bgg thing <id> [--raw|--json]`.
@@ -127,8 +161,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 5: `geekrand` core
 - `Usernames::parse("a, b ,a")` (split, trim, dedupe, reject empty) as a validated newtype.
 - `trait CollectionSource`, implemented for `BggClient` and for an in-memory fake in tests.
-- Fetch users concurrently with a limit (`buffer_unordered`, or a `JoinSet` plus a `Semaphore`),
-  merge them, and dedupe by id. Keep per-user failures and report partial results.
+- Fetch each user's collection through the client's rate limiter, one request at a time, then merge them
+  and dedupe by id. Keep per-user failures and report partial results.
 - Include/exclude expansions, matching the original. More filters come after parity.
 - `pick(&games, &mut impl Rng)` takes the RNG as a parameter, so tests are deterministic.
 - `details_for(pick)` returns `Thing` details plus `expands_owned`.
@@ -142,11 +176,13 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - An in-process `moka` async cache keyed by `(username, expansions)`, with a size-scaled TTL.
   The original's intent, fixed, as a pure tested function.
 - Render's free tier has one instance and no persistence, so in-memory caching fits; no Memcached.
+- With requests spaced about 5 seconds apart, the cache is what keeps repeat picks fast.
 
 ### Phase 8: `geekrand-web`
 - `GET /` shows a form and, when `?username=` is set, the pick. `GET /healthz` is for Render.
 - Shared state is `Arc<AppState>`, and an error type implements `IntoResponse`.
 - Templates: `askama` or `maud`, to be decided in this phase.
+- Credit BoardGameGeek by name and show the "Powered by BGG" logo linked to BGG, as the terms of use require.
 - `tracing` + `tower-http` (`TraceLayer`, timeouts, compression), bind `0.0.0.0:$PORT`,
   and shut down gracefully on SIGTERM.
 - Tests use `tower::ServiceExt::oneshot` with no real socket, plus the fake source.
@@ -174,4 +210,6 @@ and formatting, and `cargo release` with a changelog.
 | 4 | RNG and data source injected into the core | Deterministic, offline tests. |
 | 5 | CI and guardrails before features | Every later change gets fast, honest feedback. |
 | 6 | First pass matches the original's options (include/exclude expansions only) | Reach parity first, then add filters. |
-| 7 | Phase 1 starts from the 2013 fixtures plus hand-written 202 and `<errors>` fixtures | No BGG token yet. Fresh fixtures get captured with `bgg-cli` once there is one. |
+| 7 | Phase 1 starts from the 2013 fixtures; 202 handling keys on the status code and error handling on the `<errors>` root element | No token yet, and the docs don't show those bodies. Fresh fixtures get captured with `bgg-cli` once there is a token. |
+| 8 | One shared rate limiter (about 5 s between requests) instead of concurrent fetching | The BGG docs say 500/503 means too many requests and recommend a 5-second wait. |
+| 9 | A registered application token is required | Docs require registration for server use; an unauthenticated request returns 401. Applied 2026-12-12. |
