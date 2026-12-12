@@ -87,7 +87,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ## Phases
 
 ### Phase 0: Foundation and guardrails
-**Status:** built and passing locally (2026-12-11). Waiting on the GitHub repo and the first CI run.
+**Status:** done (2026-12-12). CI green on the first push.
 
 - Workspace `Cargo.toml` (edition 2024) with shared `[workspace.dependencies]` and `[workspace.lints]`:
   `unsafe_code = "forbid"`, `clippy::all` denied, `clippy::pedantic` plus `unwrap_used`/`expect_used` warned.
