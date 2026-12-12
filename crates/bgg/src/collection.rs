@@ -30,9 +30,10 @@ impl Collection {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::Parse`] if `xml` isn't a collection document.
+    /// Returns [`Error::Api`] if BGG sent an `<errors>` document (such as for an unknown
+    /// username), or [`Error::Parse`] if `xml` isn't a collection document.
     pub fn from_xml(xml: &str) -> Result<Self, Error> {
-        let raw: RawItems = quick_xml::de::from_str(xml)?;
+        let raw: RawItems = crate::xml::parse(xml)?;
         Ok(raw.into())
     }
 }
@@ -148,9 +149,18 @@ mod tests {
     }
 
     #[test]
-    fn rejects_other_documents() {
+    fn errors_document_is_an_api_error() {
+        // Provisional body: BGG doesn't document it.
         let xml = "<errors><error><message>Invalid username specified</message></error></errors>";
 
-        assert!(matches!(Collection::from_xml(xml), Err(Error::Parse(_))));
+        assert!(matches!(Collection::from_xml(xml), Err(Error::Api { .. })));
+    }
+
+    #[test]
+    fn rejects_other_documents() {
+        assert!(matches!(
+            Collection::from_xml(r#"<items termsofuse="x"><item/></items>"#),
+            Err(Error::Parse(_))
+        ));
     }
 }

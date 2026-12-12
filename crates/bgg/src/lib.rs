@@ -4,6 +4,7 @@
 
 mod collection;
 mod error;
+mod xml;
 
 pub use collection::{Collection, CollectionItem};
 pub use error::Error;

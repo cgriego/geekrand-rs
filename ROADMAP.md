@@ -125,7 +125,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   formats after edits, and has a Stop hook that blocks finishing while clippy or the tests fail.
 
 ### Phase 1: `bgg` models and parsing (offline)
-**Status:** in progress. Collection parsing is done.
+**Status:** in progress. Collection parsing and `<errors>` handling are done.
 
 - Fixtures: the 2013 collection and thing responses from the original. Fresh captures (with `stats=1`) once
   the BGG application is approved, trimmed to a few dozen items.
