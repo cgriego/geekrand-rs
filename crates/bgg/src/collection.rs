@@ -1,0 +1,156 @@
+//! The `/xmlapi2/collection` endpoint: the games in a user's collection.
+
+use serde::Deserialize;
+
+use crate::Error;
+
+/// A user's collection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Collection {
+    /// Item count as reported by BGG.
+    pub total_items: usize,
+    pub items: Vec<CollectionItem>,
+}
+
+/// One game in a collection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionItem {
+    /// BGG's id for the game, shared with the `thing` endpoint.
+    pub id: u32,
+    pub name: String,
+    /// Negative for BCE (Go is -2200).
+    pub year_published: Option<i32>,
+    pub image: Option<String>,
+    pub thumbnail: Option<String>,
+    pub num_plays: u32,
+}
+
+impl Collection {
+    /// Parses the body of a collection response.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::Parse`] if `xml` isn't a collection document.
+    pub fn from_xml(xml: &str) -> Result<Self, Error> {
+        let raw: RawItems = quick_xml::de::from_str(xml)?;
+        Ok(raw.into())
+    }
+}
+
+// Private mirrors of BGG's XML. Serde fills these in, then `From` converts them to the public
+// types above, so XML details (attributes vs elements, `<name>` wrappers) stay out of the API.
+
+#[derive(Deserialize)]
+struct RawItems {
+    #[serde(rename = "@totalitems")]
+    total_items: usize,
+    #[serde(rename = "item", default)]
+    items: Vec<RawItem>,
+}
+
+#[derive(Deserialize)]
+struct RawItem {
+    #[serde(rename = "@objectid")]
+    object_id: u32,
+    name: RawName,
+    #[serde(rename = "yearpublished")]
+    year_published: Option<i32>,
+    image: Option<String>,
+    thumbnail: Option<String>,
+    #[serde(rename = "numplays")]
+    num_plays: u32,
+}
+
+/// `<name sortindex="1">Agricola</name>`
+#[derive(Deserialize)]
+struct RawName {
+    #[serde(rename = "$text")]
+    value: String,
+}
+
+impl From<RawItems> for Collection {
+    fn from(raw: RawItems) -> Self {
+        Self {
+            total_items: raw.total_items,
+            items: raw.items.into_iter().map(CollectionItem::from).collect(),
+        }
+    }
+}
+
+impl From<RawItem> for CollectionItem {
+    fn from(raw: RawItem) -> Self {
+        Self {
+            id: raw.object_id,
+            name: raw.name.value,
+            year_published: raw.year_published,
+            image: raw.image,
+            thumbnail: raw.thumbnail,
+            num_plays: raw.num_plays,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const COLLECTION_2013: &str = include_str!("../../../fixtures/collection_2013.xml");
+
+    #[test]
+    fn parses_every_item() {
+        let collection = Collection::from_xml(COLLECTION_2013).unwrap();
+
+        assert_eq!(collection.total_items, 636);
+        assert_eq!(collection.items.len(), 636);
+    }
+
+    #[test]
+    fn parses_item_fields() {
+        let collection = Collection::from_xml(COLLECTION_2013).unwrap();
+
+        assert_eq!(
+            collection.items[0],
+            CollectionItem {
+                id: 1899,
+                name: "13 Dead End Drive".to_string(),
+                year_published: Some(1993),
+                image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),
+                thumbnail: Some("http://cf.geekdo-images.com/images/pic1199237_t.jpg".to_string()),
+                num_plays: 0,
+            }
+        );
+    }
+
+    #[test]
+    fn missing_optional_fields_are_none() {
+        let xml = r#"
+            <items totalitems="1">
+              <item objecttype="thing" objectid="42" subtype="boardgame">
+                <name sortindex="1">Prototype</name>
+                <numplays>3</numplays>
+              </item>
+            </items>"#;
+
+        let item = &Collection::from_xml(xml).unwrap().items[0];
+
+        assert_eq!(item.year_published, None);
+        assert_eq!(item.image, None);
+        assert_eq!(item.thumbnail, None);
+        assert_eq!(item.num_plays, 3);
+    }
+
+    #[test]
+    fn parses_empty_collection() {
+        let collection = Collection::from_xml(r#"<items totalitems="0"></items>"#).unwrap();
+
+        assert_eq!(collection.total_items, 0);
+        assert_eq!(collection.items, Vec::new());
+    }
+
+    #[test]
+    fn rejects_other_documents() {
+        let xml = "<errors><error><message>Invalid username specified</message></error></errors>";
+
+        assert!(matches!(Collection::from_xml(xml), Err(Error::Parse(_))));
+    }
+}

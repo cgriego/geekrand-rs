@@ -11,8 +11,10 @@ rust-version = "1.100"
 publish = false
 
 # Dependency versions live here once; crates opt in with `dep.workspace = true`.
-# Empty until Phase 1.
 [workspace.dependencies]
+quick-xml = { version = "0.42.0", features = ["serialize"] }
+serde = { version = "1.0.230", features = ["derive"] }
+thiserror = "2.0.21"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
