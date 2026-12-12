@@ -54,27 +54,21 @@ pub enum ThingKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Link {
-    pub kind: LinkKind,
-    /// The linked object's id. Each kind has its own id space: only expansion links point at things.
-    pub id: u32,
+    pub target: LinkTarget,
     pub name: String,
     /// Whether the link points back from the other end, such as from an expansion to its base game.
     pub inbound: bool,
 }
 
-/// What a [`Link`] points at.
+/// What a [`Link`] points at, with an id of the matching type.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum LinkKind {
-    Artist,
-    Category,
-    Designer,
-    Expansion,
-    Family,
-    Mechanic,
-    Publisher,
-    /// Any other link type, as BGG names it.
-    Other(String),
+pub enum LinkTarget {
+    /// For a base game, one of its expansions; for an expansion (an inbound link), a game it expands.
+    Expansion(ThingId),
+    /// Any other link type (designers, categories, …), with BGG's type name and the raw id.
+    /// Each type has its own id space.
+    Other { kind: String, id: u32 },
 }
 
 impl Thing {
@@ -94,18 +88,16 @@ impl Thing {
 
     /// For an expansion, links to the games it expands. BGG marks these as inbound expansion links.
     pub fn expands(&self) -> impl Iterator<Item = &Link> {
-        self.expansion_links(true)
+        self.links
+            .iter()
+            .filter(|link| matches!(link.target, LinkTarget::Expansion(_)) && link.inbound)
     }
 
     /// For a base game, links to its expansions.
     pub fn expansions(&self) -> impl Iterator<Item = &Link> {
-        self.expansion_links(false)
-    }
-
-    fn expansion_links(&self, inbound: bool) -> impl Iterator<Item = &Link> {
         self.links
             .iter()
-            .filter(move |link| link.kind == LinkKind::Expansion && link.inbound == inbound)
+            .filter(|link| matches!(link.target, LinkTarget::Expansion(_)) && !link.inbound)
     }
 }
 
@@ -251,26 +243,18 @@ impl From<RawName> for Name {
 
 impl From<RawLink> for Link {
     fn from(raw: RawLink) -> Self {
+        let target = match raw.kind.as_str() {
+            "boardgameexpansion" => LinkTarget::Expansion(ThingId::new(raw.id)),
+            _ => LinkTarget::Other {
+                kind: raw.kind,
+                id: raw.id,
+            },
+        };
+
         Self {
-            kind: LinkKind::from_type(raw.kind),
-            id: raw.id,
+            target,
             name: raw.value,
             inbound: raw.inbound,
-        }
-    }
-}
-
-impl LinkKind {
-    fn from_type(kind: String) -> Self {
-        match kind.as_str() {
-            "boardgameartist" => Self::Artist,
-            "boardgamecategory" => Self::Category,
-            "boardgamedesigner" => Self::Designer,
-            "boardgameexpansion" => Self::Expansion,
-            "boardgamefamily" => Self::Family,
-            "boardgamemechanic" => Self::Mechanic,
-            "boardgamepublisher" => Self::Publisher,
-            _ => Self::Other(kind),
         }
     }
 }
@@ -368,15 +352,19 @@ mod tests {
         assert_eq!(
             thing.links[0],
             Link {
-                kind: LinkKind::Category,
-                id: 1023,
+                target: LinkTarget::Other {
+                    kind: "boardgamecategory".to_string(),
+                    id: 1023,
+                },
                 name: "Bluffing".to_string(),
                 inbound: false,
             }
         );
         assert!(thing.links.contains(&Link {
-            kind: LinkKind::Designer,
-            id: 6651,
+            target: LinkTarget::Other {
+                kind: "boardgamedesigner".to_string(),
+                id: 6651,
+            },
             name: "Corey Konieczka".to_string(),
             inbound: false,
         }));
@@ -395,8 +383,11 @@ mod tests {
         let thing = Thing::list_from_xml(xml).unwrap().remove(0);
 
         assert_eq!(
-            thing.links[0].kind,
-            LinkKind::Other("boardgameimplementation".to_string())
+            thing.links[0].target,
+            LinkTarget::Other {
+                kind: "boardgameimplementation".to_string(),
+                id: 7,
+            }
         );
     }
 
@@ -408,12 +399,18 @@ mod tests {
 
         let expands: Vec<_> = thing
             .expands()
-            .map(|link| (link.id, link.name.as_str()))
+            .map(|link| (&link.target, link.name.as_str()))
             .collect();
 
         assert_eq!(
             expands,
-            [(36218, "Dominion"), (40834, "Dominion: Intrigue")]
+            [
+                (&LinkTarget::Expansion(ThingId::new(36218)), "Dominion"),
+                (
+                    &LinkTarget::Expansion(ThingId::new(40834)),
+                    "Dominion: Intrigue"
+                ),
+            ]
         );
         assert_eq!(thing.expansions().count(), 0);
     }
@@ -422,9 +419,12 @@ mod tests {
     fn base_game_lists_its_expansions() {
         let thing = Thing::list_from_xml(THING_2013).unwrap().remove(0);
 
-        let expansions: Vec<_> = thing.expansions().map(|link| link.id).collect();
+        let expansions: Vec<_> = thing.expansions().map(|link| link.target.clone()).collect();
 
-        assert_eq!(expansions, [141_648, 85905, 105_136, 43539]);
+        assert_eq!(
+            expansions,
+            [141_648, 85905, 105_136, 43539].map(|id| LinkTarget::Expansion(ThingId::new(id)))
+        );
         assert_eq!(thing.expands().count(), 0);
     }
 
