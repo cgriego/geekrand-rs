@@ -88,6 +88,16 @@ jobs:
           # Read-only token for the audits that query GitHub, such as known-vulnerable actions.
           GH_TOKEN: ${{ github.token }}
 
+  typos:
+    name: typos
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Reports each misspelling as an annotation on the pull request.
+      - uses: crate-ci/typos@v1.53.0
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -139,7 +149,7 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, actionlint, zizmor, shellcheck, docs]
+    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, shellcheck, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write

@@ -27,6 +27,8 @@ check() {
 check cargo "https://rustup.rs" cargo fmt --all --check
 check cargo "https://rustup.rs" cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings
 
+check typos "brew install typos-cli" typos
+
 if staged_matches '^\.github/'; then
   check actionlint "brew install actionlint" actionlint
   check zizmor "brew install zizmor" zizmor --offline --quiet .

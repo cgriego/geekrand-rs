@@ -1,0 +1,4 @@
+# https://github.com/crate-ci/typos/blob/master/docs/reference.md
+[files]
+# Captured BGG responses: game, designer and publisher names aren't ours to correct.
+extend-exclude = ["fixtures/"]
