@@ -4,9 +4,11 @@
 
 mod collection;
 mod error;
+mod id;
 mod thing;
 mod xml;
 
 pub use collection::{Collection, CollectionItem};
 pub use error::Error;
-pub use thing::{Link, LinkKind, Statistics, Thing, ThingId, ThingKind};
+pub use id::ThingId;
+pub use thing::{Link, LinkKind, Statistics, Thing, ThingKind};

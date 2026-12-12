@@ -82,7 +82,7 @@ impl From<RawItems> for Collection {
 impl From<RawItem> for CollectionItem {
     fn from(raw: RawItem) -> Self {
         Self {
-            id: ThingId(raw.object_id),
+            id: ThingId::new(raw.object_id),
             name: raw.name.value,
             year_published: raw.year_published.and_then(NonZeroI32::new),
             image: raw.image,
@@ -115,7 +115,7 @@ mod tests {
         assert_eq!(
             collection.items[0],
             CollectionItem {
-                id: ThingId(1899),
+                id: ThingId::new(1899),
                 name: "13 Dead End Drive".to_string(),
                 year_published: NonZero::new(1993),
                 image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),
