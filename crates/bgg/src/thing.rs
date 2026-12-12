@@ -10,6 +10,7 @@ use crate::{Error, Name, ThingId};
 
 /// Details for one game or expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Thing {
     pub id: ThingId,
     pub kind: ThingKind,
@@ -33,6 +34,7 @@ pub struct Thing {
 
 /// Ratings data for a thing.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Statistics {
     /// Overall board game rank; `None` when BGG says "Not Ranked".
     pub rank: Option<NonZeroU32>,
@@ -50,6 +52,7 @@ pub enum ThingKind {
 
 /// A `<link>` from a thing to something related to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Link {
     pub kind: LinkKind,
     /// The linked object's id. Each kind has its own id space: only expansion links point at things.

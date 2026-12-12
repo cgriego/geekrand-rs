@@ -8,6 +8,7 @@ use crate::{Error, Name, ThingId};
 
 /// A user's collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Collection {
     /// Item count as reported by BGG.
     pub total_items: usize,
@@ -16,6 +17,7 @@ pub struct Collection {
 
 /// One game in a collection.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct CollectionItem {
     pub id: ThingId,
     pub name: Name,
