@@ -25,10 +25,17 @@ pub struct Thing {
     pub max_players: Option<NonZeroU32>,
     pub playing_time: Option<Duration>,
     pub min_age: Option<NonZeroU32>,
-    /// Overall board game rank. Needs `stats=1`; `None` when BGG says "Not Ranked".
-    pub rank: Option<NonZeroU32>,
+    /// Present only when requested with `stats=1`.
+    pub statistics: Option<Statistics>,
     /// Related things, people and classifications, such as designers, categories and expansions.
     pub links: Vec<Link>,
+}
+
+/// Ratings data for a thing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Statistics {
+    /// Overall board game rank; `None` when BGG says "Not Ranked".
+    pub rank: Option<NonZeroU32>,
 }
 
 /// What kind of thing an id refers to.
@@ -198,9 +205,7 @@ impl TryFrom<RawItem> for Thing {
             playing_time: known(raw.playing_time)
                 .map(|minutes: NonZeroU32| Duration::from_mins(minutes.get().into())),
             min_age: known(raw.min_age),
-            rank: raw
-                .statistics
-                .and_then(|statistics| statistics.board_game_rank()),
+            statistics: raw.statistics.map(Statistics::try_from).transpose()?,
             links: raw.links.into_iter().map(Link::from).collect(),
         })
     }
@@ -256,14 +261,26 @@ impl LinkKind {
     }
 }
 
-impl RawStatistics {
-    fn board_game_rank(&self) -> Option<NonZeroU32> {
-        self.ratings
+impl TryFrom<RawStatistics> for Statistics {
+    type Error = Error;
+
+    fn try_from(raw: RawStatistics) -> Result<Self, Error> {
+        let board_game_rank = raw
+            .ratings
             .ranks
             .ranks
             .iter()
-            .find(|rank| rank.name == "boardgame")
-            .and_then(|rank| rank.value.parse().ok())
+            .find(|rank| rank.name == "boardgame");
+
+        let rank =
+            match board_game_rank.map(|rank| rank.value.as_str()) {
+                None | Some("Not Ranked") => None,
+                Some(value) => Some(value.parse().map_err(|_| {
+                    invalid("board game rank is neither a number nor \"Not Ranked\"")
+                })?),
+            };
+
+        Ok(Self { rank })
     }
 }
 
@@ -304,7 +321,9 @@ mod tests {
                 max_players: NonZero::new(6),
                 playing_time: Some(Duration::from_mins(180)),
                 min_age: NonZero::new(10),
-                rank: NonZero::new(22),
+                statistics: Some(Statistics {
+                    rank: NonZero::new(22),
+                }),
                 links: Vec::new(),
             }]
         );
@@ -389,12 +408,31 @@ mod tests {
     }
 
     #[test]
-    fn not_ranked_is_none() {
+    fn not_ranked_has_statistics_without_rank() {
         let thing = Thing::list_from_xml(THING_EXPANSION_2013)
             .unwrap()
             .remove(0);
 
-        assert_eq!(thing.rank, None);
+        assert_eq!(thing.statistics, Some(Statistics { rank: None }));
+    }
+
+    #[test]
+    fn unexpected_rank_is_a_parse_error() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="primary" sortindex="1" value="Prototype"/>
+                <statistics page="1">
+                  <ratings>
+                    <ranks>
+                      <rank type="subtype" id="1" name="boardgame" value="first"/>
+                    </ranks>
+                  </ratings>
+                </statistics>
+              </item>
+            </items>"#;
+
+        assert!(matches!(Thing::list_from_xml(xml), Err(Error::Parse(_))));
     }
 
     #[test]
@@ -416,7 +454,7 @@ mod tests {
         assert_eq!(thing.max_players, None);
         assert_eq!(thing.playing_time, None);
         assert_eq!(thing.min_age, None);
-        assert_eq!(thing.rank, None);
+        assert_eq!(thing.statistics, None);
         assert_eq!(thing.image, None);
     }
 
