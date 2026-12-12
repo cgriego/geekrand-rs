@@ -37,6 +37,19 @@ fn root_element_is(xml: &str, name: &str) -> bool {
     }
 }
 
+/// Any element whose content is a `value` attribute: `<minplayers value="3"/>`.
+#[derive(Deserialize)]
+pub(crate) struct Value<T> {
+    #[serde(rename = "@value")]
+    pub(crate) value: T,
+}
+
+/// Unwraps an optional `value` attribute, treating a missing element and BGG's 0 alike as unknown.
+pub(crate) fn known<T: Default + PartialEq>(raw: Option<Value<T>>) -> Option<T> {
+    raw.map(|raw| raw.value)
+        .filter(|value| *value != T::default())
+}
+
 /// `<errors><error><message>…</message></error></errors>`
 #[derive(Deserialize)]
 struct RawErrors {

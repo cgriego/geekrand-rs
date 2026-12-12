@@ -3,6 +3,7 @@
 use serde::Deserialize;
 
 use crate::Error;
+use crate::xml::{Value, known};
 
 /// Details for one game or expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,8 +60,7 @@ impl Thing {
     }
 }
 
-// Private mirrors of BGG's XML; see `collection.rs` for the pattern. Most values in a thing
-// response live in a `value` attribute: `<minplayers value="3"/>`.
+// Private mirrors of BGG's XML; see `collection.rs` for the pattern.
 
 #[derive(Deserialize)]
 struct RawItems {
@@ -79,15 +79,15 @@ struct RawItem {
     #[serde(rename = "name")]
     names: Vec<RawName>,
     #[serde(rename = "yearpublished")]
-    year_published: Option<RawValue<i32>>,
+    year_published: Option<Value<i32>>,
     #[serde(rename = "minplayers")]
-    min_players: Option<RawValue<u32>>,
+    min_players: Option<Value<u32>>,
     #[serde(rename = "maxplayers")]
-    max_players: Option<RawValue<u32>>,
+    max_players: Option<Value<u32>>,
     #[serde(rename = "playingtime")]
-    playing_time: Option<RawValue<u32>>,
+    playing_time: Option<Value<u32>>,
     #[serde(rename = "minage")]
-    min_age: Option<RawValue<u32>>,
+    min_age: Option<Value<u32>>,
     #[serde(rename = "link", default)]
     links: Vec<RawLink>,
     statistics: Option<RawStatistics>,
@@ -100,13 +100,6 @@ struct RawName {
     kind: String,
     #[serde(rename = "@value")]
     value: String,
-}
-
-/// Any element whose content is a `value` attribute.
-#[derive(Deserialize)]
-struct RawValue<T> {
-    #[serde(rename = "@value")]
-    value: T,
 }
 
 /// `<link type="boardgameexpansion" id="36218" value="Dominion" inbound="true"/>`
@@ -149,41 +142,10 @@ struct RawRank {
 
 impl From<RawItem> for Thing {
     fn from(raw: RawItem) -> Self {
-        let kind = match raw.kind.as_str() {
-            "boardgame" => ThingKind::BoardGame,
-            "boardgameexpansion" => ThingKind::Expansion,
-            _ => ThingKind::Other,
-        };
-
-        let name = raw
-            .names
-            .iter()
-            .find(|name| name.kind == "primary")
-            .or_else(|| raw.names.first())
-            .map_or_default(|name| name.value.clone());
-
-        let rank = raw
-            .statistics
-            .iter()
-            .flat_map(|statistics| &statistics.ratings.ranks.ranks)
-            .find(|rank| rank.name == "boardgame")
-            .and_then(|rank| rank.value.parse().ok());
-
-        // An inbound expansion link on an expansion points at a game it expands.
-        let expands = raw
-            .links
-            .into_iter()
-            .filter(|link| link.kind == "boardgameexpansion" && link.inbound)
-            .map(|link| ThingRef {
-                id: link.id,
-                name: link.value,
-            })
-            .collect();
-
         Self {
             id: raw.id,
-            kind,
-            name,
+            kind: ThingKind::from_type(&raw.kind),
+            name: raw.primary_name(),
             year_published: known(raw.year_published),
             image: raw.image,
             thumbnail: raw.thumbnail,
@@ -191,16 +153,53 @@ impl From<RawItem> for Thing {
             max_players: known(raw.max_players),
             playing_time: known(raw.playing_time),
             min_age: known(raw.min_age),
-            rank,
-            expands,
+            rank: raw
+                .statistics
+                .and_then(|statistics| statistics.board_game_rank()),
+            expands: raw.links.into_iter().filter_map(RawLink::expands).collect(),
         }
     }
 }
 
-/// Unwraps a `value` attribute, treating a missing element and BGG's 0 alike as unknown.
-fn known<T: Default + PartialEq>(raw: Option<RawValue<T>>) -> Option<T> {
-    raw.map(|raw| raw.value)
-        .filter(|value| *value != T::default())
+impl ThingKind {
+    fn from_type(kind: &str) -> Self {
+        match kind {
+            "boardgame" => Self::BoardGame,
+            "boardgameexpansion" => Self::Expansion,
+            _ => Self::Other,
+        }
+    }
+}
+
+impl RawItem {
+    fn primary_name(&self) -> String {
+        self.names
+            .iter()
+            .find(|name| name.kind == "primary")
+            .or_else(|| self.names.first())
+            .map_or_default(|name| name.value.clone())
+    }
+}
+
+impl RawStatistics {
+    fn board_game_rank(&self) -> Option<u32> {
+        self.ratings
+            .ranks
+            .ranks
+            .iter()
+            .find(|rank| rank.name == "boardgame")
+            .and_then(|rank| rank.value.parse().ok())
+    }
+}
+
+impl RawLink {
+    /// An inbound expansion link on an expansion points at a game it expands.
+    fn expands(self) -> Option<ThingRef> {
+        (self.kind == "boardgameexpansion" && self.inbound).then_some(ThingRef {
+            id: self.id,
+            name: self.value,
+        })
+    }
 }
 
 #[cfg(test)]
