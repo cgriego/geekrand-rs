@@ -155,10 +155,18 @@ mod tests {
     fn errors_document_becomes_api_error() {
         let result: Result<Greeting, Error> = parse(INVALID_USERNAME);
 
-        match result {
-            Err(Error::Api { messages }) => assert_eq!(messages, ["Invalid username specified"]),
-            other => panic!("expected Error::Api, got {other:?}"),
-        }
+        assert!(
+            matches!(&result, Err(Error::Api { messages }) if messages == &["Invalid username specified"]),
+            "expected Error::Api, got {result:?}"
+        );
+    }
+
+    #[test]
+    fn malformed_errors_document_is_a_parse_error() {
+        let result: Result<Greeting, Error> =
+            parse("<errors><error><text>no message</text></error></errors>");
+
+        assert!(matches!(result, Err(Error::Parse(_))));
     }
 
     #[test]

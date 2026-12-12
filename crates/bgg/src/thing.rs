@@ -578,6 +578,29 @@ mod tests {
     }
 
     #[test]
+    fn invalid_image_urls_are_parse_errors() {
+        for (image, thumbnail) in [
+            ("not a url", "http://x.test/t.jpg"),
+            ("http://x.test/i.jpg", "not a url"),
+        ] {
+            let xml = format!(
+                r#"<items>
+                     <item type="boardgame" id="42">
+                       <name type="primary" sortindex="1" value="Prototype"/>
+                       <image>{image}</image>
+                       <thumbnail>{thumbnail}</thumbnail>
+                     </item>
+                   </items>"#
+            );
+
+            assert!(
+                matches!(Thing::list_from_xml(&xml), Err(Error::Parse(_))),
+                "{image} / {thumbnail}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_other_documents() {
         assert!(matches!(
             Thing::list_from_xml(r#"<items><item type="boardgame"/></items>"#),

@@ -222,6 +222,30 @@ mod tests {
     }
 
     #[test]
+    fn invalid_image_urls_are_parse_errors() {
+        for (image, thumbnail) in [
+            ("not a url", "http://x.test/t.jpg"),
+            ("http://x.test/i.jpg", "not a url"),
+        ] {
+            let xml = format!(
+                r#"<items totalitems="1">
+                     <item objecttype="thing" objectid="42" subtype="boardgame">
+                       <name sortindex="1">Prototype</name>
+                       <image>{image}</image>
+                       <thumbnail>{thumbnail}</thumbnail>
+                       <numplays>0</numplays>
+                     </item>
+                   </items>"#
+            );
+
+            assert!(
+                matches!(Collection::from_xml(&xml), Err(Error::Parse(_))),
+                "{image} / {thumbnail}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_other_documents() {
         assert!(matches!(
             Collection::from_xml(r#"<items termsofuse="x"><item/></items>"#),

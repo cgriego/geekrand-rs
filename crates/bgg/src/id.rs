@@ -16,3 +16,13 @@ impl ThingId {
         self.0
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn get_returns_the_id_it_was_made_from() {
+        assert_eq!(ThingId::new(37111).get(), 37111);
+    }
+}
