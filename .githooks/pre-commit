@@ -27,6 +27,10 @@ check() {
 check cargo "https://rustup.rs" cargo fmt --all --check
 check cargo "https://rustup.rs" cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings
 
+if staged_matches '\.rs$|(^|/)Cargo\.toml$'; then
+  check cargo-shear "brew install cargo-shear" cargo shear
+fi
+
 check typos "brew install typos-cli" typos
 
 if staged_matches '^\.github/'; then
