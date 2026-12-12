@@ -38,6 +38,24 @@ impl Collection {
     ///
     /// Returns [`Error::Api`] if BGG sent an `<errors>` document (such as for an unknown
     /// username), or [`Error::Parse`] if `xml` isn't a collection document.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let xml = r#"
+    ///     <items totalitems="1">
+    ///       <item objecttype="thing" objectid="13" subtype="boardgame">
+    ///         <name sortindex="1">Catan</name>
+    ///         <numplays>2</numplays>
+    ///       </item>
+    ///     </items>"#;
+    ///
+    /// let collection = bgg::Collection::from_xml(xml)?;
+    ///
+    /// assert_eq!(collection.items[0].name.value, "Catan");
+    /// assert_eq!(collection.items[0].num_plays, 2);
+    /// # Ok::<(), bgg::Error>(())
+    /// ```
     pub fn from_xml(xml: &str) -> Result<Self, Error> {
         let raw: RawItems = crate::xml::parse(xml)?;
         raw.try_into()

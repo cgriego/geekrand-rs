@@ -82,6 +82,32 @@ impl Thing {
     ///
     /// Returns [`Error::Api`] if BGG sent an `<errors>` document, or [`Error::Parse`] if `xml`
     /// isn't a thing document, including an item without exactly one primary name.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use bgg::{LinkTarget, Thing, ThingId};
+    ///
+    /// let xml = r#"
+    ///     <items>
+    ///       <item type="boardgameexpansion" id="51811">
+    ///         <name type="primary" sortindex="1" value="Dominion: Seaside"/>
+    ///         <playingtime value="30"/>
+    ///         <link type="boardgameexpansion" id="36218" value="Dominion" inbound="true"/>
+    ///       </item>
+    ///     </items>"#;
+    ///
+    /// let seaside = Thing::list_from_xml(xml)?.remove(0);
+    ///
+    /// assert_eq!(seaside.playing_time, Some(Duration::from_mins(30)));
+    /// assert_eq!(
+    ///     seaside.expands().next().map(|link| &link.target),
+    ///     Some(&LinkTarget::Expansion(ThingId::new(36218)))
+    /// );
+    /// # Ok::<(), bgg::Error>(())
+    /// ```
     pub fn list_from_xml(xml: &str) -> Result<Vec<Self>, Error> {
         let raw: RawItems = crate::xml::parse(xml)?;
         raw.items.into_iter().map(Self::try_from).collect()
