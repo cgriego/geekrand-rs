@@ -1,0 +1,7 @@
+# https://docs.zizmor.sh/configuration/
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Version tags are accepted: Dependabot keeps them current, and a hash pin isn't wanted here.
+        "*": ref-pin
