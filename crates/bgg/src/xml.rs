@@ -1,5 +1,8 @@
 //! Shared handling for BGG's XML response bodies.
 
+use std::num::NonZeroU32;
+use std::time::Duration;
+
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Deserialize;
@@ -53,6 +56,11 @@ pub(crate) struct Value<T> {
 /// BGG's 0 alike as unknown.
 pub(crate) fn known<T, N: TryFrom<T>>(raw: Option<Value<T>>) -> Option<N> {
     raw.and_then(|raw| N::try_from(raw.value).ok())
+}
+
+/// Unwraps an optional `value` attribute holding minutes, such as `<playingtime value="45"/>`.
+pub(crate) fn minutes(raw: Option<Value<u32>>) -> Option<Duration> {
+    known(raw).map(|minutes: NonZeroU32| Duration::from_mins(minutes.get().into()))
 }
 
 /// `<errors><error><message>…</message></error></errors>`

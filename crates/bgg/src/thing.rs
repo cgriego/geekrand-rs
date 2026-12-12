@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use crate::xml::{Value, invalid, known};
+use crate::xml::{Value, invalid, known, minutes};
 use crate::{Error, Name, ThingId};
 
 /// Details for one game or expansion.
@@ -199,8 +199,7 @@ impl TryFrom<RawItem> for Thing {
             thumbnail: raw.thumbnail,
             min_players: known(raw.min_players),
             max_players: known(raw.max_players),
-            playing_time: known(raw.playing_time)
-                .map(|minutes: NonZeroU32| Duration::from_mins(minutes.get().into())),
+            playing_time: minutes(raw.playing_time),
             min_age: known(raw.min_age),
             statistics: raw.statistics.map(Statistics::try_from).transpose()?,
             links: raw.links.into_iter().map(Link::from).collect(),
