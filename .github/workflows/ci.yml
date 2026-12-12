@@ -51,6 +51,16 @@ jobs:
       - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
 
+  actionlint:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # The image includes shellcheck, which checks the shell in `run:` steps.
+      - uses: docker://rhysd/actionlint:1.7.12
+        with:
+          args: -color
+
   docs:
     name: docs
     runs-on: ubuntu-latest
@@ -83,7 +93,7 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, docs]
+    needs: [fmt, clippy, test, deny, actionlint, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write

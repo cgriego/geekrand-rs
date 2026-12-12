@@ -35,7 +35,9 @@ cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo deny check
+actionlint
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 ```
 
-CI runs all four. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the tests before Claude finishes.
-A pre-commit hook (`.githooks/`) runs fmt and clippy; enable it with `git config core.hooksPath .githooks`.
+CI runs all of these and publishes the docs to GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the tests before Claude finishes.
+A pre-commit hook (`.githooks/`) runs fmt, clippy and actionlint; enable it with `git config core.hooksPath .githooks`.

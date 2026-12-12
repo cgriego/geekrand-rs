@@ -9,3 +9,12 @@ cargo fmt --all --check
 
 echo "pre-commit: cargo clippy"
 cargo clippy --workspace --all-targets --all-features --quiet -- -D warnings
+
+# Workflow files are checked whenever actionlint is installed, and must be when they change.
+if command -v actionlint >/dev/null; then
+  echo "pre-commit: actionlint"
+  actionlint
+elif grep -q '^\.github/workflows/' < <(git diff --cached --name-only); then
+  echo "pre-commit: workflow files changed but actionlint isn't installed (brew install actionlint)" >&2
+  exit 1
+fi
