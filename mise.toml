@@ -1,0 +1,34 @@
+# Tools for the checks in the justfile, at the same versions locally and in CI. `mise install` installs them;
+# mise.lock pins each download's checksum per platform, and the npm and PyPI tools' dependency trees.
+# The Rust toolchain comes from rustup and rust-toolchain.toml instead.
+
+# The oldest mise tested with this lockfile.
+min_version = "2026.12.7"
+
+[settings]
+lockfile = true
+lockfile_platforms = ["linux-x64", "macos-arm64"] # CI and local
+
+[tools]
+just = "1.59.0"
+
+# Rust
+cargo-deny = "0.22.3"
+"github:Boshen/cargo-shear" = "1.14.1"
+"aqua:taiki-e/cargo-llvm-cov" = "0.9.4"
+jq = "1.8.2"                            # coverage summary
+
+# Everything else
+actionlint = "1.7.12"
+markdownlint-cli2 = "0.24.2"
+shellcheck = "0.12.0"
+taplo = "0.10.0"
+typos = "1.53.0"
+zizmor = "1.33.1"
+yamllint = "1.38.0"
+"pypi:check-jsonschema" = "0.40.0"
+
+# Runtimes for the npm and PyPI tools
+node = "26.15.0"
+python = "3.15.3"
+uv = "0.13.14"

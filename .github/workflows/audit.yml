@@ -1,0 +1,34 @@
+name: Audit
+
+# CI checks advisories on every push. This catches the ones published while nothing is pushed:
+# vulnerable, unmaintained or yanked dependencies, through the same `just deny` recipe.
+on:
+  schedule:
+    - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A manual run started while another is going replaces it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # cargo-deny reads the dependency graph through cargo.
+      - run: rustup toolchain install
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: just cargo-deny
+      - run: just deny

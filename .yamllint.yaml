@@ -1,7 +1,10 @@
 # https://yamllint.readthedocs.io/en/stable/configuration.html
 extends: default
 
-ignore-from-file: .gitignore
+ignore: |
+  target/
+  # Lockfiles that mise generates.
+  .mise/
 
 rules:
   # GitHub's own examples omit the `---` document start marker.

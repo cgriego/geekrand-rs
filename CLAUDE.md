@@ -33,7 +33,9 @@ it current: tick off phases and add rows to the decisions log.
 ## Commands
 
 Every check is a recipe in the `justfile`; CI jobs, the git hook and the Stop hook call those recipes.
-Add or change a check there, never inline in a workflow or hook. Tools install with `brew bundle`.
+Add or change a check there, never inline in a workflow or hook. Tools and their versions live in `mise.toml`
+(`mise install`; checksums in `mise.lock`), never in a workflow. Run recipes through `mise exec --` when the
+shell doesn't activate mise.
 
 ```sh
 just ci          # every check CI runs, coverage included

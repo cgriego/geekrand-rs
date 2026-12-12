@@ -5,8 +5,8 @@
 # Skip in an emergency with `git commit --no-verify`; CI still runs everything.
 set -euo pipefail
 
-if ! command -v just >/dev/null; then
-  echo "pre-commit: just isn't installed (brew bundle)" >&2
+if ! command -v mise >/dev/null; then
+  echo "pre-commit: mise isn't installed; see Development in README.md" >&2
   exit 1
 fi
 
@@ -26,4 +26,5 @@ if staged_matches '\.md$'; then recipes+=(markdown); fi
 if staged_matches '^\.github/'; then recipes+=(actionlint zizmor); fi
 if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$|^justfile$'; then recipes+=(shellcheck); fi
 
-just "${recipes[@]}"
+# mise exec puts the tools in mise.toml on PATH, whether or not the shell activates mise.
+mise exec -- just "${recipes[@]}"

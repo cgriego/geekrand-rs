@@ -1,4 +1,8 @@
 # https://taplo.tamasfe.dev/configuration/file.html
+
+# Lockfiles that mise generates.
+exclude = [".mise/**", "mise.lock"]
+
 [formatting]
 # Four spaces, as Cargo itself writes TOML.
 indent_string = "    "

@@ -12,7 +12,7 @@ if grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' <<<"$input"; then
 fi
 
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
-command -v just >/dev/null || { echo "check.sh: just not on PATH (brew bundle); skipping" >&2; exit 0; }
+command -v mise >/dev/null || { echo "check.sh: mise not on PATH; skipping" >&2; exit 0; }
 
 # Skip when no file that affects the build or the tests has changed since the last passing run.
 # The fingerprint hashes the content of those files, tracked or not, so commits alone don't count.
@@ -26,7 +26,7 @@ if [[ -f $stamp && $(<"$stamp") == "$fingerprint" ]]; then
   exit 0
 fi
 
-if ! out=$(just clippy test 2>&1); then
+if ! out=$(mise exec -- just clippy test 2>&1); then
   printf 'clippy or the tests failed. Fix them before finishing:\n%s\n' "$out" >&2
   exit 2
 fi
