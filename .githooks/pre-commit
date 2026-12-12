@@ -37,3 +37,8 @@ fi
 if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$'; then
   check shellcheck "brew install shellcheck" scripts/shellcheck.sh
 fi
+
+if staged_matches '\.toml$'; then
+  check taplo "brew install taplo" env RUST_LOG=warn taplo fmt --check
+  check taplo "brew install taplo" env RUST_LOG=warn taplo lint
+fi

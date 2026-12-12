@@ -98,6 +98,24 @@ jobs:
       # Reports each misspelling as an annotation on the pull request.
       - uses: crate-ci/typos@v1.53.0
 
+  taplo:
+    name: taplo
+    runs-on: ubuntu-latest
+    env:
+      RUST_LOG: warn
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check TOML formatting
+        uses: docker://tamasfe/taplo:0.10.0
+        with:
+          args: fmt --check --diff
+      - name: Lint TOML
+        uses: docker://tamasfe/taplo:0.10.0
+        with:
+          args: lint
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -149,7 +167,7 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, shellcheck, docs]
+    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, taplo, shellcheck, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write
