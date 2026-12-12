@@ -49,6 +49,9 @@ Read from `cgriego/geekrand@master`, last commit Aug 2015.
   queues them all, then poll, rather than waiting for one user's collection before requesting the next.
 - **JSON output:** `--json` on the CLI and `Accept: application/json` on the web.
 - **Batch thing lookups:** `thing` accepts up to 20 ids per request.
+- **Multi-lingual names:** show a game's title in the viewer's language. BGG's alternate `<name>` elements
+  carry no language, so this likely needs `versions=1` (versions are linked to languages). Check against
+  real responses first.
 
 ---
 
