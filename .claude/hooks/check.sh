@@ -7,7 +7,7 @@ input=$(cat)
 
 # If Claude is already continuing because this hook blocked it once, let it stop,
 # so a failure it can't fix doesn't loop forever. It still has to report the failure.
-if printf '%s' "$input" | grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true'; then
+if grep -Eq '"stop_hook_active"[[:space:]]*:[[:space:]]*true' <<<"$input"; then
   exit 0
 fi
 
