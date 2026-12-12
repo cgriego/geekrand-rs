@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::Error;
-use crate::xml::{Value, known};
+use crate::xml::{Value, invalid, known};
 
 /// Details for one game or expansion.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,6 +12,8 @@ pub struct Thing {
     pub kind: ThingKind,
     /// The primary name.
     pub name: String,
+    /// Every other name BGG lists, such as translated titles.
+    pub alternate_names: Vec<String>,
     /// Negative for BCE.
     pub year_published: Option<i32>,
     pub image: Option<String>,
@@ -53,10 +55,10 @@ impl Thing {
     /// # Errors
     ///
     /// Returns [`Error::Api`] if BGG sent an `<errors>` document, or [`Error::Parse`] if `xml`
-    /// isn't a thing document.
+    /// isn't a thing document, including an item without exactly one primary name.
     pub fn list_from_xml(xml: &str) -> Result<Vec<Self>, Error> {
         let raw: RawItems = crate::xml::parse(xml)?;
-        Ok(raw.items.into_iter().map(Self::from).collect())
+        raw.items.into_iter().map(Self::try_from).collect()
     }
 }
 
@@ -140,12 +142,17 @@ struct RawRank {
     value: String,
 }
 
-impl From<RawItem> for Thing {
-    fn from(raw: RawItem) -> Self {
-        Self {
+impl TryFrom<RawItem> for Thing {
+    type Error = Error;
+
+    fn try_from(raw: RawItem) -> Result<Self, Error> {
+        let (name, alternate_names) = split_names(raw.names)?;
+
+        Ok(Self {
             id: raw.id,
             kind: ThingKind::from_type(&raw.kind),
-            name: raw.primary_name(),
+            name,
+            alternate_names,
             year_published: known(raw.year_published),
             image: raw.image,
             thumbnail: raw.thumbnail,
@@ -157,7 +164,7 @@ impl From<RawItem> for Thing {
                 .statistics
                 .and_then(|statistics| statistics.board_game_rank()),
             expands: raw.links.into_iter().filter_map(RawLink::expands).collect(),
-        }
+        })
     }
 }
 
@@ -171,14 +178,18 @@ impl ThingKind {
     }
 }
 
-impl RawItem {
-    fn primary_name(&self) -> String {
-        self.names
-            .iter()
-            .find(|name| name.kind == "primary")
-            .or_else(|| self.names.first())
-            .map_or_default(|name| name.value.clone())
-    }
+/// Separates the one primary name from the alternates.
+fn split_names(names: Vec<RawName>) -> Result<(String, Vec<String>), Error> {
+    let (primary, alternates): (Vec<_>, Vec<_>) =
+        names.into_iter().partition(|name| name.kind == "primary");
+    let [primary]: [RawName; 1] = primary
+        .try_into()
+        .map_err(|_| invalid("thing must have exactly one primary name"))?;
+
+    Ok((
+        primary.value,
+        alternates.into_iter().map(|name| name.value).collect(),
+    ))
 }
 
 impl RawStatistics {
@@ -219,6 +230,15 @@ mod tests {
                 id: 37111,
                 kind: ThingKind::BoardGame,
                 name: "Battlestar Galactica".to_string(),
+                alternate_names: vec![
+                    "Battlestar Galactica: Das Brettspiel".to_string(),
+                    "Battlestar Galactica: El juego de tablero".to_string(),
+                    "Battlestar Galactica: Gra planszowa".to_string(),
+                    "Battlestar Galactica: il gioco da tavolo".to_string(),
+                    "Battlestar Galactica: Le Jeu de Plateau".to_string(),
+                    "太空堡垒 卡拉狄加".to_string(),
+                    "太空堡垒卡拉狄加".to_string(),
+                ],
                 year_published: Some(2008),
                 image: Some("http://cf.geekdo-images.com/images/pic354500.jpg".to_string()),
                 thumbnail: Some("http://cf.geekdo-images.com/images/pic354500_t.jpg".to_string()),
@@ -285,6 +305,31 @@ mod tests {
         assert_eq!(thing.min_age, None);
         assert_eq!(thing.rank, None);
         assert_eq!(thing.image, None);
+    }
+
+    #[test]
+    fn missing_primary_name_is_a_parse_error() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="alternate" sortindex="1" value="Alias"/>
+              </item>
+            </items>"#;
+
+        assert!(matches!(Thing::list_from_xml(xml), Err(Error::Parse(_))));
+    }
+
+    #[test]
+    fn two_primary_names_is_a_parse_error() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="primary" sortindex="1" value="One"/>
+                <name type="primary" sortindex="1" value="Two"/>
+              </item>
+            </items>"#;
+
+        assert!(matches!(Thing::list_from_xml(xml), Err(Error::Parse(_))));
     }
 
     #[test]

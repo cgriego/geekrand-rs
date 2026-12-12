@@ -37,6 +37,11 @@ fn root_element_is(xml: &str, name: &str) -> bool {
     }
 }
 
+/// A [`Error::Parse`] for a document that deserialized but breaks one of BGG's guarantees.
+pub(crate) fn invalid(message: &str) -> Error {
+    Error::Parse(quick_xml::DeError::Custom(message.to_string()))
+}
+
 /// Any element whose content is a `value` attribute: `<minplayers value="3"/>`.
 #[derive(Deserialize)]
 pub(crate) struct Value<T> {
