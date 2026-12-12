@@ -25,8 +25,8 @@ pub struct Thing {
     pub min_age: Option<u32>,
     /// Overall board game rank. Needs `stats=1`; `None` when BGG says "Not Ranked".
     pub rank: Option<u32>,
-    /// For an expansion, the games it expands.
-    pub expands: Vec<ThingRef>,
+    /// Related things, people and classifications, such as designers, categories and expansions.
+    pub links: Vec<Link>,
 }
 
 /// What kind of thing an id refers to.
@@ -39,11 +39,30 @@ pub enum ThingKind {
     Other,
 }
 
-/// A reference to another thing, as found in `<link>` elements.
+/// A `<link>` from a thing to something related to it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ThingRef {
+pub struct Link {
+    pub kind: LinkKind,
+    /// The linked object's id. Each kind has its own id space: only expansion links point at things.
     pub id: u32,
     pub name: String,
+    /// Whether the link points back from the other end, such as from an expansion to its base game.
+    pub inbound: bool,
+}
+
+/// What a [`Link`] points at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum LinkKind {
+    Artist,
+    Category,
+    Designer,
+    Expansion,
+    Family,
+    Mechanic,
+    Publisher,
+    /// Any other link type, as BGG names it.
+    Other(String),
 }
 
 impl Thing {
@@ -59,6 +78,22 @@ impl Thing {
     pub fn list_from_xml(xml: &str) -> Result<Vec<Self>, Error> {
         let raw: RawItems = crate::xml::parse(xml)?;
         raw.items.into_iter().map(Self::try_from).collect()
+    }
+
+    /// For an expansion, links to the games it expands. BGG marks these as inbound expansion links.
+    pub fn expands(&self) -> impl Iterator<Item = &Link> {
+        self.expansion_links(true)
+    }
+
+    /// For a base game, links to its expansions.
+    pub fn expansions(&self) -> impl Iterator<Item = &Link> {
+        self.expansion_links(false)
+    }
+
+    fn expansion_links(&self, inbound: bool) -> impl Iterator<Item = &Link> {
+        self.links
+            .iter()
+            .filter(move |link| link.kind == LinkKind::Expansion && link.inbound == inbound)
     }
 }
 
@@ -163,7 +198,7 @@ impl TryFrom<RawItem> for Thing {
             rank: raw
                 .statistics
                 .and_then(|statistics| statistics.board_game_rank()),
-            expands: raw.links.into_iter().filter_map(RawLink::expands).collect(),
+            links: raw.links.into_iter().map(Link::from).collect(),
         })
     }
 }
@@ -192,6 +227,32 @@ fn split_names(names: Vec<RawName>) -> Result<(String, Vec<String>), Error> {
     ))
 }
 
+impl From<RawLink> for Link {
+    fn from(raw: RawLink) -> Self {
+        Self {
+            kind: LinkKind::from_type(raw.kind),
+            id: raw.id,
+            name: raw.value,
+            inbound: raw.inbound,
+        }
+    }
+}
+
+impl LinkKind {
+    fn from_type(kind: String) -> Self {
+        match kind.as_str() {
+            "boardgameartist" => Self::Artist,
+            "boardgamecategory" => Self::Category,
+            "boardgamedesigner" => Self::Designer,
+            "boardgameexpansion" => Self::Expansion,
+            "boardgamefamily" => Self::Family,
+            "boardgamemechanic" => Self::Mechanic,
+            "boardgamepublisher" => Self::Publisher,
+            _ => Self::Other(kind),
+        }
+    }
+}
+
 impl RawStatistics {
     fn board_game_rank(&self) -> Option<u32> {
         self.ratings
@@ -200,16 +261,6 @@ impl RawStatistics {
             .iter()
             .find(|rank| rank.name == "boardgame")
             .and_then(|rank| rank.value.parse().ok())
-    }
-}
-
-impl RawLink {
-    /// An inbound expansion link on an expansion points at a game it expands.
-    fn expands(self) -> Option<ThingRef> {
-        (self.kind == "boardgameexpansion" && self.inbound).then_some(ThingRef {
-            id: self.id,
-            name: self.value,
-        })
     }
 }
 
@@ -222,7 +273,9 @@ mod tests {
 
     #[test]
     fn parses_base_game() {
-        let things = Thing::list_from_xml(THING_2013).unwrap();
+        let mut things = Thing::list_from_xml(THING_2013).unwrap();
+        // Links have their own tests.
+        things[0].links.clear();
 
         assert_eq!(
             things,
@@ -247,7 +300,7 @@ mod tests {
                 playing_time: Some(180),
                 min_age: Some(10),
                 rank: Some(22),
-                expands: Vec::new(),
+                links: Vec::new(),
             }]
         );
     }
@@ -260,19 +313,74 @@ mod tests {
 
         assert_eq!(thing.kind, ThingKind::Expansion);
         assert_eq!(thing.name, "Dominion: Seaside");
+    }
+
+    #[test]
+    fn parses_links() {
+        let thing = Thing::list_from_xml(THING_2013).unwrap().remove(0);
+
+        assert_eq!(thing.links.len(), 32);
         assert_eq!(
-            thing.expands,
-            vec![
-                ThingRef {
-                    id: 36218,
-                    name: "Dominion".to_string(),
-                },
-                ThingRef {
-                    id: 40834,
-                    name: "Dominion: Intrigue".to_string(),
-                },
-            ]
+            thing.links[0],
+            Link {
+                kind: LinkKind::Category,
+                id: 1023,
+                name: "Bluffing".to_string(),
+                inbound: false,
+            }
         );
+        assert!(thing.links.contains(&Link {
+            kind: LinkKind::Designer,
+            id: 6651,
+            name: "Corey Konieczka".to_string(),
+            inbound: false,
+        }));
+    }
+
+    #[test]
+    fn unknown_link_kinds_are_kept() {
+        let xml = r#"
+            <items>
+              <item type="boardgame" id="42">
+                <name type="primary" sortindex="1" value="Prototype"/>
+                <link type="boardgameimplementation" id="7" value="Original"/>
+              </item>
+            </items>"#;
+
+        let thing = Thing::list_from_xml(xml).unwrap().remove(0);
+
+        assert_eq!(
+            thing.links[0].kind,
+            LinkKind::Other("boardgameimplementation".to_string())
+        );
+    }
+
+    #[test]
+    fn expansion_expands_its_base_games() {
+        let thing = Thing::list_from_xml(THING_EXPANSION_2013)
+            .unwrap()
+            .remove(0);
+
+        let expands: Vec<_> = thing
+            .expands()
+            .map(|link| (link.id, link.name.as_str()))
+            .collect();
+
+        assert_eq!(
+            expands,
+            [(36218, "Dominion"), (40834, "Dominion: Intrigue")]
+        );
+        assert_eq!(thing.expansions().count(), 0);
+    }
+
+    #[test]
+    fn base_game_lists_its_expansions() {
+        let thing = Thing::list_from_xml(THING_2013).unwrap().remove(0);
+
+        let expansions: Vec<_> = thing.expansions().map(|link| link.id).collect();
+
+        assert_eq!(expansions, [141_648, 85905, 105_136, 43539]);
+        assert_eq!(thing.expands().count(), 0);
     }
 
     #[test]
