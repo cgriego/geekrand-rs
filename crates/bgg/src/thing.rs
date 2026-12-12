@@ -1,5 +1,6 @@
 //! The `/xmlapi2/thing` endpoint: details for one or more games by id.
 
+use std::num::{NonZeroI32, NonZeroU32};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -17,15 +18,15 @@ pub struct Thing {
     /// Every other name BGG lists, such as translated titles.
     pub alternate_names: Vec<String>,
     /// Negative for BCE.
-    pub year_published: Option<i32>,
+    pub year_published: Option<NonZeroI32>,
     pub image: Option<String>,
     pub thumbnail: Option<String>,
-    pub min_players: Option<u32>,
-    pub max_players: Option<u32>,
+    pub min_players: Option<NonZeroU32>,
+    pub max_players: Option<NonZeroU32>,
     pub playing_time: Option<Duration>,
-    pub min_age: Option<u32>,
+    pub min_age: Option<NonZeroU32>,
     /// Overall board game rank. Needs `stats=1`; `None` when BGG says "Not Ranked".
-    pub rank: Option<u32>,
+    pub rank: Option<NonZeroU32>,
     /// Related things, people and classifications, such as designers, categories and expansions.
     pub links: Vec<Link>,
 }
@@ -70,7 +71,7 @@ impl Thing {
     /// Parses the body of a thing response, which holds one `<item>` per requested id
     /// that BGG knows about. Unknown ids are left out rather than reported.
     ///
-    /// BGG uses 0 for unknown numbers, so 0 becomes `None`.
+    /// BGG uses 0 for unknown numbers, so 0 becomes `None`; numbers that can't be 0 are `NonZero`.
     ///
     /// # Errors
     ///
@@ -195,7 +196,7 @@ impl TryFrom<RawItem> for Thing {
             min_players: known(raw.min_players),
             max_players: known(raw.max_players),
             playing_time: known(raw.playing_time)
-                .map(|minutes| Duration::from_mins(minutes.into())),
+                .map(|minutes: NonZeroU32| Duration::from_mins(minutes.get().into())),
             min_age: known(raw.min_age),
             rank: raw
                 .statistics
@@ -256,7 +257,7 @@ impl LinkKind {
 }
 
 impl RawStatistics {
-    fn board_game_rank(&self) -> Option<u32> {
+    fn board_game_rank(&self) -> Option<NonZeroU32> {
         self.ratings
             .ranks
             .ranks
@@ -268,6 +269,8 @@ impl RawStatistics {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZero;
+
     use super::*;
 
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
@@ -294,14 +297,14 @@ mod tests {
                     "太空堡垒 卡拉狄加".to_string(),
                     "太空堡垒卡拉狄加".to_string(),
                 ],
-                year_published: Some(2008),
+                year_published: NonZero::new(2008),
                 image: Some("http://cf.geekdo-images.com/images/pic354500.jpg".to_string()),
                 thumbnail: Some("http://cf.geekdo-images.com/images/pic354500_t.jpg".to_string()),
-                min_players: Some(3),
-                max_players: Some(6),
+                min_players: NonZero::new(3),
+                max_players: NonZero::new(6),
                 playing_time: Some(Duration::from_mins(180)),
-                min_age: Some(10),
-                rank: Some(22),
+                min_age: NonZero::new(10),
+                rank: NonZero::new(22),
                 links: Vec::new(),
             }]
         );

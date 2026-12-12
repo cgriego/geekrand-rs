@@ -216,4 +216,4 @@ and formatting, and `cargo release` with a changelog.
 | 7 | Phase 1 starts from the 2013 fixtures; 202 handling keys on the status code and error handling on the `<errors>` root element | No token yet, and the docs don't show those bodies. Fresh fixtures get captured with `bgg-cli` once there is a token. |
 | 8 | One shared rate limiter (about 5 s between requests) instead of concurrent fetching | The BGG docs say 500/503 means too many requests and recommend a 5-second wait. |
 | 9 | A registered application token is required | Docs require registration for server use; an unauthenticated request returns 401. Applied 2026-12-12. |
-| 10 | BGG's 0-for-unknown becomes `Option<u32>`, not `Option<NonZeroU32>` | Same guarantee where it matters (no 0 reaches callers) without `.get()` at every use. |
+| 10 | BGG's 0-for-unknown becomes `None`, and numbers that can't be 0 use `NonZero` types (`Option<NonZeroU32>`) | `Some(0)` can't be represented, so no caller can see BGG's "unknown" as a real 0. Counts where 0 is real data (plays) stay plain integers. |

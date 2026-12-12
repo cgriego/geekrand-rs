@@ -49,10 +49,10 @@ pub(crate) struct Value<T> {
     pub(crate) value: T,
 }
 
-/// Unwraps an optional `value` attribute, treating a missing element and BGG's 0 alike as unknown.
-pub(crate) fn known<T: Default + PartialEq>(raw: Option<Value<T>>) -> Option<T> {
-    raw.map(|raw| raw.value)
-        .filter(|value| *value != T::default())
+/// Unwraps an optional `value` attribute into a `NonZero` type, treating a missing element and
+/// BGG's 0 alike as unknown.
+pub(crate) fn known<T, N: TryFrom<T>>(raw: Option<Value<T>>) -> Option<N> {
+    raw.and_then(|raw| N::try_from(raw.value).ok())
 }
 
 /// `<errors><error><message>…</message></error></errors>`

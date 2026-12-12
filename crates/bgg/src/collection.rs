@@ -1,5 +1,7 @@
 //! The `/xmlapi2/collection` endpoint: the games in a user's collection.
 
+use std::num::NonZeroI32;
+
 use serde::Deserialize;
 
 use crate::Error;
@@ -19,7 +21,7 @@ pub struct CollectionItem {
     pub id: u32,
     pub name: String,
     /// Negative for BCE (Go is -2200).
-    pub year_published: Option<i32>,
+    pub year_published: Option<NonZeroI32>,
     pub image: Option<String>,
     pub thumbnail: Option<String>,
     pub num_plays: u32,
@@ -83,7 +85,7 @@ impl From<RawItem> for CollectionItem {
         Self {
             id: raw.object_id,
             name: raw.name.value,
-            year_published: raw.year_published,
+            year_published: raw.year_published.and_then(NonZeroI32::new),
             image: raw.image,
             thumbnail: raw.thumbnail,
             num_plays: raw.num_plays,
@@ -93,6 +95,8 @@ impl From<RawItem> for CollectionItem {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZero;
+
     use super::*;
 
     const COLLECTION_2013: &str = include_str!("../../../fixtures/collection_2013.xml");
@@ -114,7 +118,7 @@ mod tests {
             CollectionItem {
                 id: 1899,
                 name: "13 Dead End Drive".to_string(),
-                year_published: Some(1993),
+                year_published: NonZero::new(1993),
                 image: Some("http://cf.geekdo-images.com/images/pic1199237.jpg".to_string()),
                 thumbnail: Some("http://cf.geekdo-images.com/images/pic1199237_t.jpg".to_string()),
                 num_plays: 0,
