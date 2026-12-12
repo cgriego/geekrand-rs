@@ -1,0 +1,7 @@
+# https://github.com/DavidAnson/markdownlint-cli2#configuration
+gitignore: true
+config:
+  MD013:
+    line_length: 120
+    # Tables can't be wrapped.
+    tables: false

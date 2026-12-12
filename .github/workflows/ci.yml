@@ -129,6 +129,18 @@ jobs:
           pipx run --spec check-jsonschema==0.40.0
           check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
 
+  markdown:
+    name: markdownlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Bundles markdownlint-cli2 0.24.2 and reports findings as annotations on the pull request.
+      - uses: DavidAnson/markdownlint-cli2-action@v25.1.0
+        with:
+          globs: "**/*.md"
+
   shellcheck:
     name: shellcheck
     runs-on: ubuntu-latest
@@ -180,7 +192,7 @@ jobs:
     name: publish docs
     # Publish only from main, and only once everything else passes.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, taplo, yaml, shellcheck, docs]
+    needs: [fmt, clippy, test, deny, actionlint, zizmor, typos, taplo, yaml, markdown, shellcheck, docs]
     runs-on: ubuntu-latest
     permissions:
       pages: write  # to publish the site

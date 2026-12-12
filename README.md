@@ -11,14 +11,21 @@ Requires [rustup](https://rustup.rs). The toolchain version is pinned in `rust-t
 and installs automatically.
 
 ```sh
-git config core.hooksPath .githooks   # once per clone: fmt, clippy, actionlint and shellcheck before each commit
+git config core.hooksPath .githooks   # once per clone: runs the checks below that apply to each commit
+
 cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo deny check                      # cargo install cargo-deny --locked
-actionlint                            # brew install actionlint (installs shellcheck too)
-scripts/shellcheck.sh
 ```
+
+The pre-commit hook and CI also lint the non-Rust files. The tools install with:
+
+```sh
+brew install actionlint zizmor typos-cli taplo yamllint check-jsonschema markdownlint-cli2
+```
+
+`CLAUDE.md` lists every check command.
 
 ### BGG token
 

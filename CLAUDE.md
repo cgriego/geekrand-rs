@@ -31,14 +31,25 @@ it current: tick off phases and add rows to the decisions log.
 ## Commands
 
 ```sh
+# Rust
 cargo fmt --all
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 cargo test --workspace --all-features
 cargo deny check
-actionlint
-scripts/shellcheck.sh
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
+
+# Other files
+typos
+taplo fmt --check && taplo lint
+yamllint --strict .
+check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
+markdownlint-cli2 '**/*.md'
+actionlint
+zizmor .
+scripts/shellcheck.sh
 ```
 
-CI runs all of these and publishes the docs to GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the tests before Claude finishes.
-A pre-commit hook (`.githooks/`) runs fmt, clippy, actionlint and shellcheck; enable it with `git config core.hooksPath .githooks`.
+CI runs all of these, with pull request annotations where the tool supports them, and publishes the docs to
+GitHub Pages from `main`. A Stop hook (`.claude/hooks/check.sh`) runs clippy and the tests before Claude finishes.
+The pre-commit hook (`.githooks/`) runs fmt and clippy, plus each linter whose files are staged; enable it with
+`git config core.hooksPath .githooks`.

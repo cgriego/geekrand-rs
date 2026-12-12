@@ -29,7 +29,7 @@ Read from `cgriego/geekrand@master`, last commit Aug 2015.
 ### Bugs and gaps to fix
 
 | Original behaviour | Rewrite |
-|---|---|
+| --- | --- |
 | **No 202 handling.** BGG answers "queued" with 202. clj-http returns that body, it parses to zero items, and the user sees "You don't have any games!" | Retry with backoff until 200, and surface a clear error if it never arrives. |
 | **The cache TTL is always 5 minutes.** `(- 25 count)` is backwards, and `(< x)` with one argument is always `true`, so the intended size-scaled TTL never applies. | The TTL is a pure, unit-tested function. |
 | An invalid username returns HTTP 200 with an `<errors>` body, which parses as an empty collection. | A typed `UnknownUser` error that names the username. |
@@ -82,7 +82,7 @@ From [BGG XML API2](https://boardgamegeek.com/wiki/page/BGG_XML_API2),
 
 ## Architecture
 
-```
+```text
 geekrand-rs/
 ├── Cargo.toml                 # [workspace], [workspace.dependencies], [workspace.lints]
 ├── rust-toolchain.toml        # pinned toolchain
@@ -116,6 +116,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ## Phases
 
 ### Phase 0: Foundation and guardrails
+
 **Status:** done (2026-12-12). CI green on the first push.
 
 - Workspace `Cargo.toml` (edition 2024) with shared `[workspace.dependencies]` and `[workspace.lints]`:
@@ -128,6 +129,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   formats after edits, and has a Stop hook that blocks finishing while clippy or the tests fail.
 
 ### Phase 1: `bgg` models and parsing (offline)
+
 **Status:** in progress. Collection and thing parsing and `<errors>` handling are done; fresh fixtures wait on the token.
 
 - Fixtures: the 2013 collection and thing responses from the original. Fresh captures (with `stats=1`) once
@@ -140,11 +142,13 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - Model "unknown" as `None` instead of 0 (see decision 10).
 
 ### Phase 2: `bgg` config and secrets
+
 - `Token::from_file(path)`: trims whitespace and returns a `SecretString`.
 - The path comes from `BGG_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_token`, where Render mounts secret files.
 - A test checks that `Debug` output never contains the token.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
+
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, ids) -> Result<Vec<Thing>, Error>` (up to 20 ids).
@@ -158,10 +162,12 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   `tokio::time::pause()` makes backoff and rate-limit tests instant. One live test against the real BGG API is `#[ignore]`.
 
 ### Phase 4: `bgg-cli`
+
 - `bgg collection <user> [--expansions] [--raw|--json]` and `bgg thing <id> [--raw|--json]`.
 - Also the fixture-capture tool.
 
 ### Phase 5: `geekrand` core
+
 - `Usernames::parse("a, b ,a")` (split, trim, dedupe, reject empty) as a validated newtype.
 - `trait CollectionSource`, implemented for `BggClient` and for an in-memory fake in tests.
 - Fetch each user's collection through the client's rate limiter, one request at a time, then merge them
@@ -172,16 +178,19 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - Tested formatting helpers: ordinal suffixes, player-range text and list joining ("A, B, and C").
 
 ### Phase 6: `geekrand-cli`
+
 - `geekrand cgriego,aldie [--expansions] [--json]`
 - Prints the pick, its details and any per-user warnings. Snapshot tests with `insta`.
 
 ### Phase 7: Caching (in `geekrand`)
+
 - An in-process `moka` async cache keyed by `(username, expansions)`, with a size-scaled TTL.
   The original's intent, fixed, as a pure tested function.
 - Render's free tier has one instance and no persistence, so in-memory caching fits; no Memcached.
 - With requests spaced about 5 seconds apart, the cache is what keeps repeat picks fast.
 
 ### Phase 8: `geekrand-web`
+
 - `GET /` shows a form and, when `?username=` is set, the pick. `GET /healthz` is for Render.
 - Shared state is `Arc<AppState>`, and an error type implements `IntoResponse`.
 - Templates: `askama` or `maud`, to be decided in this phase.
@@ -191,6 +200,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - Tests use `tower::ServiceExt::oneshot` with no real socket, plus the fake source.
 
 ### Phase 9: Docker and Render
+
 - A multi-stage Dockerfile: `cargo-chef` caches dependency builds, the builder is `rust:<ver>-slim`,
   and the runtime is `gcr.io/distroless/cc-debian12:nonroot`. The target is an image of roughly 20–40 MB.
 - On Render's free tier, the token is a Secret File named `bgg_token`, which lands at `/etc/secrets/bgg_token`.
@@ -198,6 +208,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - Add a `docker build` job to CI, and optionally publish the image to GHCR.
 
 ### Later
+
 The improvements above, `cargo llvm-cov` coverage in CI, property tests (`proptest`) for the username parser
 and formatting, and `cargo release` with a changelog.
 
@@ -206,7 +217,7 @@ and formatting, and `cargo release` with a changelog.
 ## Decisions log
 
 | # | Decision | Why |
-|---|---|---|
+| --- | --- | --- |
 | 1 | Separate `bgg` client crate from the `geekrand` core | The client is reusable and gets its own low-level CLI. The core stays independent of front ends. |
 | 2 | `thiserror` in libraries, `anyhow` in binaries | Libraries expose matchable errors; apps just need context and a report. |
 | 3 | `rustls`, not OpenSSL | No system libraries, a smaller image and simpler cross-builds. |

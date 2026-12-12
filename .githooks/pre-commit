@@ -51,3 +51,7 @@ if staged_matches '^\.github/dependabot\.yml$'; then
   check check-jsonschema "brew install check-jsonschema" \
     check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml
 fi
+
+if staged_matches '\.md$'; then
+  check markdownlint-cli2 "brew install markdownlint-cli2" markdownlint-cli2 '**/*.md'
+fi
