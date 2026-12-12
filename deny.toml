@@ -21,6 +21,8 @@ allow = [
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.9
+# The allow list is a vetted policy, not a record of current use, so unused entries are fine.
+unused-allowed-license = "allow"
 
 [licenses.private]
 # Our own crates are `publish = false` and unlicensed; don't check them.
