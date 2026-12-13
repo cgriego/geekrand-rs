@@ -158,7 +158,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
 **Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized`, the
-rate limiter and its queue depth are done.
+rate limiter and its queue depth, and the per-attempt timeout are done.
 
 - `BggClient { http, application_token, base_url, rate_limiter }`. `with_base_url` points it at a test server;
   tests in the crate set timings through its private fields, so callers get no knobs that make it less polite.
@@ -180,8 +180,9 @@ rate limiter and its queue depth are done.
   `Error::Throttled` at once, never clamped to retry sooner than asked. BGG's docs mention neither 429 nor
   `Retry-After`; both are handled as standard HTTP.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
-  forever. Set a connect timeout and a per-attempt timeout, configurable for tests. Callers with a deadline wrap
-  the call in `tokio::time::timeout`.
+  forever. Each request has `BggClient::ATTEMPT_TIMEOUT` (30 seconds) from connecting until the whole body has
+  arrived; time waiting for the rate limiter doesn't count. A timeout is `Error::Http` with `is_timeout()`. Tests
+  set a shorter one. Callers with a deadline wrap the call in `tokio::time::timeout`.
 - **401** becomes `Error::Unauthorized`, keeping the body as its message and the HTTP error as its source. BGG
   sends a message when the application token is missing and none when it is invalid. It's never retried.
 - reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a
@@ -272,3 +273,4 @@ and formatting, and `cargo release` with a changelog.
 | 16 | 202 polls have their own, shorter interval | A poll checks on work BGG has already accepted; waiting the full request interval behind new requests would slow every collection. |
 | 17 | `Retry-After` is a minimum, and one past the cap fails at once | Clamping it would retry sooner than the server asked; the caller decides what to do with a long wait. |
 | 18 | `geekrand-web` fetches uncached collections in the background, and the page refreshes until they're cached | A pick for several uncached users takes far longer than a web request should, with requests 5 seconds apart and 202 polling. |
+| 19 | One per-attempt timeout, no separate connect timeout | The attempt timeout already runs from connecting, so a host that never answers still fails in bounded time. A connect timeout would need `reqwest::Client::builder()`, which can fail, and can't be tested without the network. |

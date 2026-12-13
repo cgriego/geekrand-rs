@@ -18,6 +18,7 @@ pub struct BggClient {
     application_token: ApplicationToken,
     base_url: Url,
     rate_limiter: RateLimiter,
+    attempt_timeout: Duration,
 }
 
 impl BggClient {
@@ -26,6 +27,10 @@ impl BggClient {
 
     /// The least time between the starts of two requests from one client.
     pub const REQUEST_INTERVAL: Duration = Duration::from_secs(5);
+
+    /// The longest one request may take, from connecting until the whole body has arrived. Time spent
+    /// waiting for the rate limiter doesn't count.
+    pub const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// A client for BGG XML API2.
     ///
@@ -50,6 +55,7 @@ impl BggClient {
             application_token,
             base_url,
             rate_limiter: RateLimiter::new(Self::REQUEST_INTERVAL),
+            attempt_timeout: Self::ATTEMPT_TIMEOUT,
         }
     }
 
@@ -71,7 +77,7 @@ impl BggClient {
     /// # Errors
     ///
     /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Http`] if the request
-    /// fails or BGG answers with another error status, and the errors of [`Thing::list_from_xml`] for
+    /// fails, takes longer than [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT) or BGG answers with another error status, and the errors of [`Thing::list_from_xml`] for
     /// the response.
     pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
         let body = self.get("thing", &query.pairs()).await?;
@@ -92,6 +98,7 @@ impl BggClient {
             ))
             .bearer_auth(self.application_token.expose_secret())
             .query(query)
+            .timeout(self.attempt_timeout)
             .send()
             .await?;
 
@@ -169,6 +176,7 @@ mod tests {
     use std::net::TcpListener;
     use std::thread;
 
+    use tokio::time;
     use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -359,6 +367,61 @@ mod tests {
         server.join().unwrap();
         assert!(
             matches!(&result, Err(Error::Http(error)) if error.is_body() || error.is_decode()),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_response_slower_than_the_attempt_timeout_is_a_timeout() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_string(THING_2013)
+                    .set_delay(Duration::from_secs(1)),
+            )
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.attempt_timeout = Duration::from_millis(50);
+
+        let result = client.thing(&query(&[37111])).await;
+
+        assert!(
+            matches!(&result, Err(Error::Http(error)) if error.is_timeout()),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_body_that_stalls_partway_is_a_timeout() {
+        // wiremock always sends whole responses, so a bare server sends 6 of 100 bytes and stops.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let read = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items")
+                .unwrap();
+            // Returned, so the connection stays open until the test drops it.
+            stream
+        });
+        let mut client =
+            BggClient::with_base_url("abc123".parse().unwrap(), base_url.parse().unwrap());
+        client.attempt_timeout = Duration::from_millis(50);
+
+        // Bounded here too, so a client with no timeout fails the test instead of hanging it.
+        let result = time::timeout(Duration::from_secs(5), client.thing(&query(&[37111]))).await;
+
+        drop(server.join().unwrap());
+        assert!(
+            matches!(&result, Ok(Err(Error::Http(error))) if error.is_timeout()),
             "{result:?}"
         );
     }
