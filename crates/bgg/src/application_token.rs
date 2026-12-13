@@ -73,10 +73,16 @@ mod tests {
 
     use super::*;
 
+    /// A temporary file holding `contents` and a newline, as an editor would save it.
+    fn token_file(contents: &str) -> tempfile::NamedTempFile {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "{contents}").unwrap();
+        file
+    }
+
     #[test]
     fn from_file_ignores_surrounding_whitespace() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        writeln!(file, "  abc123  ").unwrap();
+        let file = token_file("  abc123  ");
 
         let token = ApplicationToken::from_file(file.path()).unwrap();
 
@@ -85,8 +91,7 @@ mod tests {
 
     #[test]
     fn debug_output_hides_the_token() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        writeln!(file, "abc123").unwrap();
+        let file = token_file("abc123");
         let token = ApplicationToken::from_file(file.path()).unwrap();
 
         let debug = format!("{token:?}");
@@ -96,8 +101,7 @@ mod tests {
 
     #[test]
     fn blank_file_is_a_blank_application_token_error() {
-        let mut file = tempfile::NamedTempFile::new().unwrap();
-        writeln!(file, "  ").unwrap();
+        let file = token_file("  ");
 
         assert!(matches!(
             ApplicationToken::from_file(file.path()),
