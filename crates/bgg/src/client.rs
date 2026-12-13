@@ -55,8 +55,8 @@ impl BggClient {
 
     /// How many requests from this client are waiting for their turn.
     #[must_use]
-    pub fn waiting_requests(&self) -> u32 {
-        self.rate_limiter.waiting()
+    pub fn waiting_request_count(&self) -> u32 {
+        self.rate_limiter.waiting_count()
     }
 
     /// About how long a request made now would wait for its turn before it is sent. Requests that give
@@ -306,7 +306,7 @@ mod tests {
     async fn a_new_client_has_no_requests_waiting() {
         let client = BggClient::new("abc123".parse().unwrap());
 
-        assert_eq!(client.waiting_requests(), 0);
+        assert_eq!(client.waiting_request_count(), 0);
         assert_eq!(client.estimated_wait(), Duration::ZERO);
     }
 

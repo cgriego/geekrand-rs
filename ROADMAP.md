@@ -170,7 +170,7 @@ rate limiter and its queue depth are done.
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by
   `tokio::time::timeout`, frees its slot for the next.
 - **Queue depth:** the limiter counts waiting callers, with a guard that a caller who gives up also releases.
-  `BggClient::waiting_requests` and `BggClient::estimated_wait` (time to the next slot, plus one interval per
+  `BggClient::waiting_request_count` and `BggClient::estimated_wait` (time to the next slot, plus one interval per
   caller ahead) let a front end decide before it queues.
 - **202 polling:** "queued" isn't an error. Polls go through their own shared limiter, with an interval shorter
   than `REQUEST_INTERVAL` (BGG gives no figure; tune it against the live API), steady, with no growth or jitter.

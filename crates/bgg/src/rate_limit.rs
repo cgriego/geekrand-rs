@@ -20,7 +20,7 @@ struct State {
     // When the next call may go.
     next: Instant,
     // Calls inside `wait`, including one sleeping until its slot.
-    waiting: u32,
+    waiting_count: u32,
 }
 
 impl RateLimiter {
@@ -31,7 +31,7 @@ impl RateLimiter {
             turn: tokio::sync::Mutex::new(()),
             state: Mutex::new(State {
                 next: Instant::now(),
-                waiting: 0,
+                waiting_count: 0,
             }),
         }
     }
@@ -47,15 +47,15 @@ impl RateLimiter {
     }
 
     /// How many calls are waiting for a slot, including one sleeping until its slot comes.
-    pub(crate) fn waiting(&self) -> u32 {
-        self.state().waiting
+    pub(crate) fn waiting_count(&self) -> u32 {
+        self.state().waiting_count
     }
 
     /// About how long a call made now would wait for its slot: until the next slot, plus an interval for
     /// each call ahead. Calls that give up later make it an overestimate.
     pub(crate) fn estimated_wait(&self) -> Duration {
         let state = self.state();
-        state.next.saturating_duration_since(Instant::now()) + self.interval * state.waiting
+        state.next.saturating_duration_since(Instant::now()) + self.interval * state.waiting_count
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -69,14 +69,14 @@ struct Waiting<'a>(&'a RateLimiter);
 
 impl<'a> Waiting<'a> {
     fn new(limiter: &'a RateLimiter) -> Self {
-        limiter.state().waiting += 1;
+        limiter.state().waiting_count += 1;
         Self(limiter)
     }
 }
 
 impl Drop for Waiting<'_> {
     fn drop(&mut self) {
-        self.0.state().waiting -= 1;
+        self.0.state().waiting_count -= 1;
     }
 }
 
@@ -146,7 +146,7 @@ mod tests {
     async fn an_idle_limiter_has_no_wait() {
         let limiter = RateLimiter::new(INTERVAL);
 
-        assert_eq!(limiter.waiting(), 0);
+        assert_eq!(limiter.waiting_count(), 0);
         assert_eq!(limiter.estimated_wait(), Duration::ZERO);
     }
 
@@ -157,12 +157,13 @@ mod tests {
         // One second in, one caller sleeps until its slot at 5s and one queues for 10s.
         let probe = async {
             time::sleep(Duration::from_secs(1)).await;
-            (limiter.waiting(), limiter.estimated_wait())
+            (limiter.waiting_count(), limiter.estimated_wait())
         };
 
-        let ((waiting, estimate), (), ()) = tokio::join!(probe, limiter.wait(), limiter.wait());
+        let ((waiting_count, estimate), (), ()) =
+            tokio::join!(probe, limiter.wait(), limiter.wait());
 
-        assert_eq!(waiting, 2);
+        assert_eq!(waiting_count, 2);
         assert_eq!(
             estimate,
             Duration::from_secs(14),
@@ -178,7 +179,7 @@ mod tests {
         let given_up = time::timeout(Duration::from_secs(1), limiter.wait()).await;
 
         assert!(given_up.is_err(), "the wait should have given up");
-        assert_eq!(limiter.waiting(), 0);
+        assert_eq!(limiter.waiting_count(), 0);
         assert_eq!(limiter.estimated_wait(), Duration::from_secs(4));
     }
 }
