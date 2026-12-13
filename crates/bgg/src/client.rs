@@ -8,7 +8,7 @@ use crate::{ApplicationToken, Error, Thing, ThingIds};
 #[derive(Debug)]
 pub struct BggClient {
     http: reqwest::Client,
-    token: ApplicationToken,
+    application_token: ApplicationToken,
     base_url: String,
 }
 
@@ -18,16 +18,16 @@ impl BggClient {
 
     /// A client for BGG XML API2.
     #[must_use]
-    pub fn new(token: ApplicationToken) -> Self {
-        Self::with_base_url(token, Self::BASE_URL)
+    pub fn new(application_token: ApplicationToken) -> Self {
+        Self::with_base_url(application_token, Self::BASE_URL)
     }
 
     /// A client for an API at another address, such as a test server.
     #[must_use]
-    pub fn with_base_url(token: ApplicationToken, base_url: &str) -> Self {
+    pub fn with_base_url(application_token: ApplicationToken, base_url: &str) -> Self {
         Self {
             http: reqwest::Client::new(),
-            token,
+            application_token,
             base_url: base_url.to_owned(),
         }
     }
@@ -50,12 +50,12 @@ impl BggClient {
         Thing::list_from_xml(&body)
     }
 
-    /// Sends a GET request to `endpoint` with the token, and returns the body of a success response.
+    /// Sends a GET request to `endpoint` with the application token, and returns the body of a success response.
     async fn get(&self, endpoint: &str, query: &[(&str, &str)]) -> Result<String, reqwest::Error> {
         let response = self
             .http
             .get(format!("{}/{endpoint}", self.base_url))
-            .bearer_auth(self.token.expose_secret())
+            .bearer_auth(self.application_token.expose_secret())
             .query(query)
             .send()
             .await?;
@@ -90,7 +90,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn thing_sends_the_ids_and_token_and_parses_the_response() {
+    async fn thing_sends_the_ids_and_application_token_and_parses_the_response() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/thing"))
