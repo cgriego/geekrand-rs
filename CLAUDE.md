@@ -40,10 +40,14 @@ too (`mise install`; checksums in `mise.lock`), never in a workflow.
 mise run ci               # every check CI runs, in parallel, coverage included
 mise run clippy ::: test  # several tasks by name; `mise tasks` lists them
 mise run coverage         # fails below 100% of lines, functions and regions; HTML in target/coverage/html
+mise run --force ci       # also reruns the tasks that skip when their sources are unchanged
 ```
+
+The tasks that compile (clippy, test, doc, coverage) skip when nothing in `vars.rust_sources` changed since they
+last passed. A new file cargo reads outside those paths belongs in that list.
 
 CI annotates pull requests with findings where the tool supports it, and publishes the docs and the coverage
 report to GitHub Pages from `main`. The Stop hook (`.claude/hooks/check.sh`) runs `mise run clippy ::: test` before
-Claude finishes, skipping when no Rust-related file changed since its last pass. The pre-commit hook
+Claude finishes; both skip when nothing they build from changed. The pre-commit hook
 (`.githooks/`) runs fmt, clippy and typos, plus each linter whose files are staged; enable it with
 `git config core.hooksPath .githooks`.

@@ -14,21 +14,8 @@ fi
 cd "${CLAUDE_PROJECT_DIR:-.}" || exit 0
 command -v mise >/dev/null || { echo "check.sh: mise not on PATH; skipping" >&2; exit 0; }
 
-# Skip when no file that affects the build or the tests has changed since the last passing run.
-# The fingerprint hashes the content of those files, tracked or not, so commits alone don't count.
-stamp=target/.stop-hook-fingerprint
-fingerprint=$(
-  git ls-files -z --cached --others --exclude-standard -- \
-    '*.rs' '*Cargo.toml' Cargo.lock clippy.toml rust-toolchain.toml mise.toml fixtures |
-    xargs -0 shasum 2>/dev/null | shasum | cut -d ' ' -f 1
-)
-if [[ -f $stamp && $(<"$stamp") == "$fingerprint" ]]; then
-  exit 0
-fi
-
+# Both tasks skip themselves when no file they build from has changed since they last passed (see mise.toml).
 if ! out=$(mise run clippy ::: test 2>&1); then
   printf 'clippy or the tests failed. Fix them before finishing:\n%s\n' "$out" >&2
   exit 2
 fi
-
-mkdir -p target && printf '%s\n' "$fingerprint" >"$stamp"

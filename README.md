@@ -16,6 +16,9 @@ mise run ci                           # runs every check CI runs, in parallel, t
 mise run coverage-open                # runs coverage and opens the HTML report
 ```
 
+The tasks that compile skip when no file they build from has changed since they last passed;
+`mise run --force` runs them anyway.
+
 Every check is a task in `mise.toml`. CI runs the same tasks with the same tool versions, checked against the
 checksums in `mise.lock`. `mise outdated` lists newer releases; `mise upgrade --bump` moves to them and updates
 the lockfile.
