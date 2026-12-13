@@ -1,5 +1,7 @@
 //! The HTTP client for BGG XML API2.
 
+use std::collections::BTreeSet;
+
 use secrecy::ExposeSecret;
 use url::Url;
 
@@ -76,10 +78,11 @@ impl BggClient {
     }
 }
 
-/// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) things, and what to include with them.
+/// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) distinct things, and what to include with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThingQuery {
-    ids: Vec<ThingId>,
+    // A set, so each id is sent once, and in the same order whatever order it was given in.
+    ids: BTreeSet<ThingId>,
     stats: bool,
 }
 
@@ -88,20 +91,18 @@ impl ThingQuery {
     /// `ids.chunks(ThingQuery::MAX_IDS)`.
     pub const MAX_IDS: usize = 20;
 
-    /// A request for these things, with nothing optional included.
+    /// A request for these things, with nothing optional included. Repeated ids count once.
     ///
     /// # Errors
     ///
-    /// [`Error::ThingIdCount`] unless there are 1 to [`MAX_IDS`](Self::MAX_IDS) ids.
+    /// [`Error::ThingIdCount`] unless there are 1 to [`MAX_IDS`](Self::MAX_IDS) distinct ids.
     pub fn new(ids: &[ThingId]) -> Result<Self, Error> {
+        let ids: BTreeSet<ThingId> = ids.iter().copied().collect();
         if !(1..=Self::MAX_IDS).contains(&ids.len()) {
             return Err(Error::ThingIdCount { count: ids.len() });
         }
 
-        Ok(Self {
-            ids: ids.to_vec(),
-            stats: false,
-        })
+        Ok(Self { ids, stats: false })
     }
 
     /// Whether to include ranks and ratings (BGG's `stats=1`). Off by default.
@@ -157,6 +158,20 @@ mod tests {
     }
 
     #[test]
+    fn thing_query_sends_each_id_once_in_order() {
+        let query = ThingQuery::new(&ids([37111, 36218, 37111])).unwrap();
+
+        assert_eq!(query.pairs(), [("id", "36218,37111".to_owned())]);
+    }
+
+    #[test]
+    fn thing_query_counts_distinct_ids() {
+        let twenty_with_a_repeat = ids((1..=20).chain([1]));
+
+        assert!(ThingQuery::new(&twenty_with_a_repeat).is_ok());
+    }
+
+    #[test]
     fn no_ids_is_a_thing_id_count_error() {
         assert!(matches!(
             ThingQuery::new(&[]),
@@ -184,7 +199,7 @@ mod tests {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/thing"))
-            .and(query_param("id", "37111,36218"))
+            .and(query_param("id", "36218,37111"))
             .and(query_param("stats", "1"))
             .and(header("authorization", "Bearer abc123"))
             .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))

@@ -32,9 +32,9 @@ pub enum Error {
     #[error("HTTP request to BGG failed")]
     Http(#[from] reqwest::Error),
 
-    /// A `thing` request was given no ids, or more than [`ThingQuery::MAX_IDS`](crate::ThingQuery::MAX_IDS).
+    /// A `thing` request was given no ids, or more distinct ids than [`ThingQuery::MAX_IDS`](crate::ThingQuery::MAX_IDS).
     #[error(
-        "a thing request takes 1 to {} ids, not {count}",
+        "a thing request takes 1 to {} distinct ids, not {count}",
         crate::ThingQuery::MAX_IDS
     )]
     ThingIdCount { count: usize },
