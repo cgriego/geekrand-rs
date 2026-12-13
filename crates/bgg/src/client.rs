@@ -1,24 +1,31 @@
 //! The HTTP client for BGG XML API2.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use reqwest::StatusCode;
 use secrecy::ExposeSecret;
 use url::Url;
 
+use crate::rate_limit::RateLimiter;
 use crate::{ApplicationToken, Error, Thing, ThingId};
 
-/// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`].
+/// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`], starting each at least
+/// [`REQUEST_INTERVAL`](Self::REQUEST_INTERVAL) after the one before.
 #[derive(Debug)]
 pub struct BggClient {
     http: reqwest::Client,
     application_token: ApplicationToken,
     base_url: Url,
+    rate_limiter: RateLimiter,
 }
 
 impl BggClient {
     /// BGG XML API2. Without `www`, which BGG says may interfere with request authorization.
     pub const BASE_URL: &str = "https://boardgamegeek.com/xmlapi2";
+
+    /// The least time between the starts of two requests from one client.
+    pub const REQUEST_INTERVAL: Duration = Duration::from_secs(5);
 
     /// A client for BGG XML API2.
     ///
@@ -42,6 +49,7 @@ impl BggClient {
             http: reqwest::Client::new(),
             application_token,
             base_url,
+            rate_limiter: RateLimiter::new(Self::REQUEST_INTERVAL),
         }
     }
 
@@ -58,8 +66,10 @@ impl BggClient {
         Thing::list_from_xml(&body)
     }
 
-    /// Sends a GET request to `endpoint` with the application token, and returns the body of a success response.
+    /// Sends a GET request to `endpoint` with the application token once the rate limiter allows, and returns
+    /// the body of a success response.
     async fn get(&self, endpoint: &str, query: &[(&str, String)]) -> Result<String, Error> {
+        self.rate_limiter.wait().await;
         let response = self
             .http
             // Not Url::join, which would replace the base's last path segment unless it ends in `/`.
@@ -257,6 +267,26 @@ mod tests {
 
             client.thing(&query(&[37111])).await.unwrap();
         }
+    }
+
+    #[tokio::test]
+    async fn requests_start_a_request_interval_apart() {
+        // Real time: tokio's paused clock jumps ahead to hyper's timers while waiting on the socket.
+        let interval = Duration::from_millis(50);
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+            .expect(2)
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.rate_limiter = RateLimiter::new(interval);
+        let start = std::time::Instant::now();
+
+        client.thing(&query(&[37111])).await.unwrap();
+        client.thing(&query(&[37111])).await.unwrap();
+
+        assert!(start.elapsed() >= interval, "{:?}", start.elapsed());
     }
 
     #[tokio::test]

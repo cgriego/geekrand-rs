@@ -157,14 +157,17 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet) and `Error::Unauthorized` are done.
+**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized` and
+the rate limiter are done.
 
-- `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
+- `BggClient { http, application_token, base_url, rate_limiter }`. `with_base_url` points it at a test server;
+  tests in the crate set timings through its private fields, so callers get no knobs that make it less polite.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
   1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
-- **Rate limiting:** one limiter shared by every request from the client, spacing requests about 5 seconds apart
-  and configurable for tests. Callers can't bypass it.
+- **Rate limiting:** one limiter shared by every request from the client starts each request at least
+  `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
+  the interval or bypass it; tests in the crate set a shorter one.
 - **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
   number of attempts or a maximum total wait. Honour `Retry-After` when it's present.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
@@ -175,7 +178,9 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a
   smaller image. (In reqwest 0.13, rustls is the default TLS and the feature is named `rustls`.)
 - **Tests:** `wiremock` scripts the server (202, 202, 200; 503 then 200; 401; `<errors>`), and
-  `tokio::time::pause()` makes backoff and rate-limit tests instant. One live test against the real BGG API is `#[ignore]`.
+  `tokio::time::pause()` makes timing tests instant where they do no I/O. Tests that talk to a server use
+  real time with short intervals: a paused clock jumps ahead to hyper's timers while waiting on the socket.
+  One live test against the real BGG API is `#[ignore]`.
 
 ### Phase 4: `bgg-cli`
 
@@ -247,3 +252,4 @@ and formatting, and `cargo release` with a changelog.
 | 11 | Every check is a mise task; its tools are pinned in `mise.toml`, with checksums and dependency trees in `mise.lock` | Local runs, the hooks and CI run the same commands with the same verified tools, and one tool manages the toolchain, the tools and the tasks. |
 | 12 | `bgg` reads `BGG_APPLICATION_TOKEN_FILE` itself, with the Render default | Every front end finds the token the same way without repeating the variable and the default; `from_file` stays for callers that choose their own path. |
 | 13 | Each `bgg` request takes a query type with BGG's own options (`ThingQuery`, `CollectionQuery`), defaulting as BGG does | The client stays faithful to the API; which options `geekrand` needs, such as `stats`, is its own choice, made where it caches. |
+| 14 | The rate limit spaces the starts of requests, per client, and only the crate can change it | Simple and fair: one lock queues callers in order. A slow response doesn't delay the next start, and no caller can make the client less polite. |

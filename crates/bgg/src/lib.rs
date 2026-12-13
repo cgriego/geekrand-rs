@@ -8,6 +8,7 @@ mod collection;
 mod error;
 mod id;
 mod name;
+mod rate_limit;
 mod thing;
 mod xml;
 
