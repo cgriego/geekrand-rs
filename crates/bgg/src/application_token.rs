@@ -61,6 +61,14 @@ fn file_path(var: Option<OsString>) -> PathBuf {
     )
 }
 
+#[cfg(test)]
+impl ApplicationToken {
+    /// A token for tests in this crate, without a file.
+    pub(crate) fn for_tests(token: &str) -> Self {
+        Self(SecretString::from(token))
+    }
+}
+
 impl ExposeSecret<str> for ApplicationToken {
     fn expose_secret(&self) -> &str {
         self.0.expose_secret()

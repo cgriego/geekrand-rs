@@ -157,6 +157,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
+**Status:** in progress. `ThingIds` and `BggClient::thing` (one request, no retries yet) are done.
+
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, ids) -> Result<Vec<Thing>, Error>` (up to 20 ids).
@@ -165,7 +167,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 - **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
   number of attempts or a maximum total wait. Honour `Retry-After` when it's present.
 - **401** becomes `Error::Unauthorized`: missing, invalid or revoked token. It's never retried.
-- reqwest with `default-features = false` and `rustls-tls`: no OpenSSL, and a smaller image.
+- reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a
+  smaller image. (In reqwest 0.13, rustls is the default TLS and the feature is named `rustls`.)
 - **Tests:** `wiremock` scripts the server (202, 202, 200; 503 then 200; 401; `<errors>`), and
   `tokio::time::pause()` makes backoff and rate-limit tests instant. One live test against the real BGG API is `#[ignore]`.
 

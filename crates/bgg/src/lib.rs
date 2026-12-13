@@ -3,6 +3,7 @@
 //! Knows HTTP, XML, tokens and BGG's quirks; knows nothing about picking random games.
 
 mod application_token;
+mod client;
 mod collection;
 mod error;
 mod id;
@@ -11,6 +12,7 @@ mod thing;
 mod xml;
 
 pub use application_token::ApplicationToken;
+pub use client::BggClient;
 pub use collection::{Collection, CollectionItem};
 pub use error::Error;
 pub use id::{ThingId, ThingIds};

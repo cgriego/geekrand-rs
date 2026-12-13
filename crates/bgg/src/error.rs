@@ -24,6 +24,10 @@ pub enum Error {
     #[error("the BGG application token file {} is blank", .path.display())]
     BlankApplicationToken { path: PathBuf },
 
+    /// The HTTP request failed, or BGG answered with an error status.
+    #[error("HTTP request to BGG failed")]
+    Http(#[from] reqwest::Error),
+
     /// A `thing` request was given no ids, or more than [`ThingIds::MAX`](crate::ThingIds::MAX).
     #[error("a thing request takes 1 to {} ids, not {count}", crate::ThingIds::MAX)]
     ThingIdCount { count: usize },
