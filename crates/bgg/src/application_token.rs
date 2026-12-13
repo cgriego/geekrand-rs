@@ -52,9 +52,9 @@ impl ApplicationToken {
     }
 }
 
-/// The token file's path, given the value of [`ApplicationToken::FILE_VAR`].
+/// The token file's path, given the value of [`ApplicationToken::FILE_VAR`]. Empty counts as unset.
 fn file_path(var: Option<OsString>) -> PathBuf {
-    var.map_or_else(
+    var.filter(|value| !value.is_empty()).map_or_else(
         || PathBuf::from(ApplicationToken::DEFAULT_FILE),
         PathBuf::from,
     )
@@ -96,6 +96,14 @@ mod tests {
     #[test]
     fn file_path_defaults_when_the_variable_is_unset() {
         assert_eq!(file_path(None), Path::new(ApplicationToken::DEFAULT_FILE));
+    }
+
+    #[test]
+    fn file_path_defaults_when_the_variable_is_empty() {
+        assert_eq!(
+            file_path(Some("".into())),
+            Path::new(ApplicationToken::DEFAULT_FILE)
+        );
     }
 
     #[test]
