@@ -167,12 +167,21 @@ the rate limiter are done.
   1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
-  the interval or bypass it; tests in the crate set a shorter one.
-- **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
-  number of attempts or a maximum total wait. Honour `Retry-After` when it's present.
+  the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by
+  `tokio::time::timeout`, frees its slot for the next.
+- **Queue depth:** the limiter counts waiting callers, with a guard that a caller who gives up also releases, and
+  reports them with an estimated wait (time to the next slot, plus one interval per caller ahead), so a front end
+  can decide before it queues.
+- **202 polling:** "queued" isn't an error. Polls go through their own shared limiter, with an interval shorter
+  than `REQUEST_INTERVAL` (BGG gives no figure; tune it against the live API), steady, with no growth or jitter.
+  After a maximum total wait, `Error::StillQueued`.
+- **Retries:** on 429, 500, 503 and timed-out attempts, back off exponentially with a cap and jitter, up to a
+  maximum number of attempts. A `Retry-After` in seconds is a minimum wait; one longer than the cap returns
+  `Error::Throttled` at once, never clamped to retry sooner than asked. BGG's docs mention neither 429 nor
+  `Retry-After`; both are handled as standard HTTP.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
-  forever. Set a connect timeout and a per-attempt timeout, configurable for tests; a timed-out attempt is
-  retried like a 503.
+  forever. Set a connect timeout and a per-attempt timeout, configurable for tests. Callers with a deadline wrap
+  the call in `tokio::time::timeout`.
 - **401** becomes `Error::Unauthorized`, keeping the body as its message and the HTTP error as its source. BGG
   sends a message when the application token is missing and none when it is invalid. It's never retried.
 - reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a
@@ -207,13 +216,19 @@ the rate limiter are done.
 
 - An in-process `moka` async cache keyed by `(username, expansions)`, with a size-scaled TTL.
   The original's intent, fixed, as a pure tested function.
-- Render's free tier has one instance and no persistence, so in-memory caching fits; no Memcached.
+- Render's free tier: a web service spins down after 15 minutes without traffic, losing its memory and disk, and
+  free Postgres expires after 30 days. A free Render Key Value (Valkey) instance is in memory only and can be
+  restarted at any time, but it outlives web-service spin-downs and could be shared by several instances.
+  Start with moka; keep the cache behind a trait so Key Value can be added later as a second tier.
 - With requests spaced about 5 seconds apart, the cache is what keeps repeat picks fast.
 
 ### Phase 8: `geekrand-web`
 
 - `GET /` shows a form and, when `?username=` is set, the pick. `GET /healthz` is for Render.
 - Shared state is `Arc<AppState>`, and an error type implements `IntoResponse`.
+- Collections that aren't cached are fetched in the background (a spawned task holding the shared client), and the
+  page answers at once, with the limiter's estimated wait, and refreshes until they're cached. Requests for
+  the same user share one fetch (moka's `try_get_with`).
 - Templates: `askama` or `maud`, to be decided in this phase.
 - Credit BoardGameGeek by name and show the "Powered by BGG" logo linked to BGG, as the terms of use require.
 - `tracing` + `tower-http` (`TraceLayer`, timeouts, compression), bind `0.0.0.0:$PORT`,
@@ -253,3 +268,7 @@ and formatting, and `cargo release` with a changelog.
 | 12 | `bgg` reads `BGG_APPLICATION_TOKEN_FILE` itself, with the Render default | Every front end finds the token the same way without repeating the variable and the default; `from_file` stays for callers that choose their own path. |
 | 13 | Each `bgg` request takes a query type with BGG's own options (`ThingQuery`, `CollectionQuery`), defaulting as BGG does | The client stays faithful to the API; which options `geekrand` needs, such as `stats`, is its own choice, made where it caches. |
 | 14 | The rate limit spaces the starts of requests, per client, and only the crate can change it | Simple and fair: one lock queues callers in order. A slow response doesn't delay the next start, and no caller can make the client less polite. |
+| 15 | A caller that gives up frees its limiter slot; slots aren't booked ahead | BGG requests are the scarce resource, and booking wastes the slot of every caller that gives up. Queue depth and the estimated wait come from counting waiting callers instead. |
+| 16 | 202 polls have their own, shorter interval | A poll checks on work BGG has already accepted; waiting the full request interval behind new requests would slow every collection. |
+| 17 | `Retry-After` is a minimum, and one past the cap fails at once | Clamping it would retry sooner than the server asked; the caller decides what to do with a long wait. |
+| 18 | `geekrand-web` fetches uncached collections in the background, and the page refreshes until they're cached | A pick for several uncached users takes far longer than a web request should, with requests 5 seconds apart and 202 polling. |
