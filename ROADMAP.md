@@ -143,10 +143,17 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 2: `bgg` config and secrets
 
-- `ApplicationToken::from_file(path)`: trims whitespace and returns a `SecretString`.
-- The path comes from `BGG_APPLICATION_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_application_token`,
-  where Render mounts secret files.
-- A test checks that `Debug` output never contains the token.
+**Status:** done (2026-12-13).
+
+- `ApplicationToken`, named for BGG's "application tokens", wraps a `SecretString`: its `Debug` output shows
+  `[REDACTED]`, and reading it takes an explicit `expose_secret()`.
+- `ApplicationToken::from_file(path)` trims surrounding whitespace. An unreadable file is
+  `Error::ApplicationTokenFile`, with the `io::Error` as its source, and a blank one is
+  `Error::BlankApplicationToken`, so a token is never empty.
+- `ApplicationToken::from_env()` reads the file `BGG_APPLICATION_TOKEN_FILE` names, defaulting to
+  `/etc/secrets/bgg_application_token`, where Render mounts secret files. An empty value counts as unset.
+- Tests can't set the variable (`std::env::set_var` is `unsafe`), so the path logic is a function of the
+  variable's value, tested directly.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
@@ -230,3 +237,4 @@ and formatting, and `cargo release` with a changelog.
 | 9 | A registered application token is required | Docs require registration for server use; an unauthenticated request returns 401. Applied 2026-12-12. |
 | 10 | BGG's 0-for-unknown becomes `None`, and numbers that can't be 0 use `NonZero` types (`Option<NonZeroU32>`) | `Some(0)` can't be represented, so no caller can see BGG's "unknown" as a real 0. Counts where 0 is real data (plays) stay plain integers. |
 | 11 | Every check is a mise task; its tools are pinned in `mise.toml`, with checksums and dependency trees in `mise.lock` | Local runs, the hooks and CI run the same commands with the same verified tools, and one tool manages the toolchain, the tools and the tasks. |
+| 12 | `bgg` reads `BGG_APPLICATION_TOKEN_FILE` itself, with the Render default | Every front end finds the token the same way without repeating the variable and the default; `from_file` stays for callers that choose their own path. |
