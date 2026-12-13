@@ -1,6 +1,7 @@
 //! The HTTP client for BGG XML API2.
 
 use secrecy::ExposeSecret;
+use url::Url;
 
 use crate::{ApplicationToken, Error, Thing, ThingIds};
 
@@ -9,7 +10,7 @@ use crate::{ApplicationToken, Error, Thing, ThingIds};
 pub struct BggClient {
     http: reqwest::Client,
     application_token: ApplicationToken,
-    base_url: String,
+    base_url: Url,
 }
 
 impl BggClient {
@@ -17,18 +18,27 @@ impl BggClient {
     pub const BASE_URL: &str = "https://boardgamegeek.com/xmlapi2";
 
     /// A client for BGG XML API2.
+    ///
+    /// # Panics
+    ///
+    /// Never: [`BASE_URL`](Self::BASE_URL) is a valid URL, which a test checks.
     #[must_use]
+    #[expect(
+        clippy::expect_used,
+        reason = "BASE_URL is a constant, valid URL, and a test uses it"
+    )]
     pub fn new(application_token: ApplicationToken) -> Self {
-        Self::with_base_url(application_token, Self::BASE_URL)
+        let base_url = Url::parse(Self::BASE_URL).expect("BASE_URL is a valid URL");
+        Self::with_base_url(application_token, base_url)
     }
 
     /// A client for an API at another address, such as a test server.
     #[must_use]
-    pub fn with_base_url(application_token: ApplicationToken, base_url: &str) -> Self {
+    pub fn with_base_url(application_token: ApplicationToken, base_url: Url) -> Self {
         Self {
             http: reqwest::Client::new(),
             application_token,
-            base_url: base_url.to_owned(),
+            base_url,
         }
     }
 
@@ -54,7 +64,11 @@ impl BggClient {
     async fn get(&self, endpoint: &str, query: &[(&str, &str)]) -> Result<String, reqwest::Error> {
         let response = self
             .http
-            .get(format!("{}/{endpoint}", self.base_url))
+            // Not Url::join, which would replace the base's last path segment unless it ends in `/`.
+            .get(format!(
+                "{}/{endpoint}",
+                self.base_url.as_str().trim_end_matches('/')
+            ))
             .bearer_auth(self.application_token.expose_secret())
             .query(query)
             .send()
@@ -75,7 +89,7 @@ mod tests {
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
 
     fn client(server: &MockServer) -> BggClient {
-        BggClient::with_base_url("abc123".parse().unwrap(), &server.uri())
+        BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap())
     }
 
     fn ids(ids: &[u32]) -> ThingIds {
@@ -86,7 +100,7 @@ mod tests {
     fn new_targets_bgg() {
         let client = BggClient::new("abc123".parse().unwrap());
 
-        assert_eq!(client.base_url, BggClient::BASE_URL);
+        assert_eq!(client.base_url.as_str(), BggClient::BASE_URL);
     }
 
     #[tokio::test]
@@ -108,8 +122,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_unusable_base_url_is_an_http_error() {
-        let client = BggClient::with_base_url("abc123".parse().unwrap(), "not a url");
+    async fn the_base_url_path_is_kept_with_or_without_a_trailing_slash() {
+        let server = MockServer::start().await;
+        Mock::given(path("/xmlapi2/thing"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+            .expect(2)
+            .mount(&server)
+            .await;
+
+        for base_url in ["xmlapi2", "xmlapi2/"] {
+            let base_url = format!("{}/{base_url}", server.uri()).parse().unwrap();
+            let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
+
+            client.thing(&ids(&[37111])).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn a_base_url_reqwest_cant_send_to_is_an_http_error() {
+        let base_url = "ftp://localhost/xmlapi2".parse().unwrap();
+        let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
 
         assert!(matches!(
             client.thing(&ids(&[37111])).await,
