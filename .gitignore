@@ -3,7 +3,6 @@
 # Secrets: the BGG application token lives in .secrets/bgg_application_token locally and is never committed.
 .secrets/
 *.token
-bgg_token
 bgg_application_token
 
 # Claude Code per-user settings
