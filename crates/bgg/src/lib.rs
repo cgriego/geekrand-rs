@@ -7,6 +7,7 @@ mod error;
 mod id;
 mod name;
 mod thing;
+mod token;
 mod xml;
 
 pub use collection::{Collection, CollectionItem};
@@ -14,3 +15,4 @@ pub use error::Error;
 pub use id::ThingId;
 pub use name::Name;
 pub use thing::{Link, LinkTarget, Statistics, Thing, ThingKind};
+pub use token::Token;
