@@ -4,8 +4,9 @@
 # tools' dependency trees. The Rust toolchain is pinned in rust-toolchain.toml, which editors and
 # plain cargo read too.
 
-# The oldest mise tested with this lockfile.
-min_version = "2026.12.7"
+# The oldest mise tested with this lockfile. Keep it at a release at least a day old: CI installs the newest mise
+# older than 24 hours, and fails if that is below this.
+min_version = "2026.12.6"
 
 [settings]
 lockfile = true
