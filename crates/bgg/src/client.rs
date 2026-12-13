@@ -173,7 +173,7 @@ impl ThingQuery {
 #[cfg(test)]
 mod tests {
     use std::io::{Read, Write};
-    use std::net::TcpListener;
+    use std::net::{TcpListener, TcpStream};
     use std::thread;
 
     use tokio::time;
@@ -183,6 +183,29 @@ mod tests {
     use super::*;
 
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
+
+    /// The start of a response that promises 100 bytes of body and sends 6.
+    const TRUNCATED: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items";
+
+    /// A server for responses wiremock can't send: it reads one request, then hands the connection to
+    /// `respond` on its own thread. Join the thread to see its panics and get what `respond` returns.
+    fn bare_server<T: Send + 'static>(
+        respond: impl FnOnce(TcpStream) -> T + Send + 'static,
+    ) -> (Url, thread::JoinHandle<T>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let read = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..read]);
+            }
+            respond(stream)
+        });
+        (base_url.parse().unwrap(), server)
+    }
 
     fn client(server: &MockServer) -> BggClient {
         BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap())
@@ -346,21 +369,8 @@ mod tests {
     #[tokio::test]
     async fn a_body_cut_off_partway_is_an_http_error() {
         // wiremock always sends whole responses, so a bare server promises 100 bytes and sends 6.
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            while !request.ends_with(b"\r\n\r\n") {
-                let read = stream.read(&mut buffer).unwrap();
-                request.extend_from_slice(&buffer[..read]);
-            }
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items")
-                .unwrap();
-        });
-        let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url.parse().unwrap());
+        let (base_url, server) = bare_server(|mut stream| stream.write_all(TRUNCATED).unwrap());
+        let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
 
         let result = client.thing(&query(&[37111])).await;
 
@@ -396,24 +406,12 @@ mod tests {
     #[tokio::test]
     async fn a_body_that_stalls_partway_is_a_timeout() {
         // wiremock always sends whole responses, so a bare server sends 6 of 100 bytes and stops.
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            let mut buffer = [0; 1024];
-            while !request.ends_with(b"\r\n\r\n") {
-                let read = stream.read(&mut buffer).unwrap();
-                request.extend_from_slice(&buffer[..read]);
-            }
-            stream
-                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items")
-                .unwrap();
+        let (base_url, server) = bare_server(|mut stream| {
+            stream.write_all(TRUNCATED).unwrap();
             // Returned, so the connection stays open until the test drops it.
             stream
         });
-        let mut client =
-            BggClient::with_base_url("abc123".parse().unwrap(), base_url.parse().unwrap());
+        let mut client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
         client.attempt_timeout = Duration::from_millis(50);
 
         // Bounded here too, so a client with no timeout fails the test instead of hanging it.
