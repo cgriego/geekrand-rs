@@ -23,4 +23,8 @@ pub enum Error {
     /// The application token file holds nothing but whitespace.
     #[error("the BGG application token file {} is blank", .path.display())]
     BlankApplicationToken { path: PathBuf },
+
+    /// A `thing` request was given no ids, or more than [`ThingIds::MAX`](crate::ThingIds::MAX).
+    #[error("a thing request takes 1 to {} ids, not {count}", crate::ThingIds::MAX)]
+    ThingIdCount { count: usize },
 }
