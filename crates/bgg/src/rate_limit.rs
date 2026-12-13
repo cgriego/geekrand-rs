@@ -75,4 +75,22 @@ mod tests {
             "each wait's time since the quiet spell ended"
         );
     }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_wait_given_up_frees_its_slot_for_the_next() {
+        let limiter = RateLimiter::new(INTERVAL);
+        limiter.wait().await;
+        let start = Instant::now();
+        // Polled first, so it holds the slot at INTERVAL while the other waits behind it.
+        let given_up = time::timeout(INTERVAL / 2, limiter.wait());
+        let next = async {
+            limiter.wait().await;
+            start.elapsed()
+        };
+
+        let (given_up, next) = tokio::join!(given_up, next);
+
+        assert!(given_up.is_err(), "the first wait should have given up");
+        assert_eq!(next, INTERVAL, "the next wait should take the freed slot");
+    }
 }
