@@ -57,14 +57,22 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_wait_after_a_quiet_interval_goes_at_once() {
+    async fn after_a_quiet_spell_the_next_wait_goes_at_once_and_later_ones_are_spaced() {
         let limiter = RateLimiter::new(INTERVAL);
         limiter.wait().await;
-        time::sleep(INTERVAL * 3).await;
+        time::sleep(INTERVAL * 12).await;
         let start = Instant::now();
+        let waited = || async {
+            limiter.wait().await;
+            start.elapsed()
+        };
 
-        limiter.wait().await;
+        let times = tokio::join!(waited(), waited(), waited());
 
-        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert_eq!(
+            times,
+            (Duration::ZERO, INTERVAL, INTERVAL * 2),
+            "each wait's time since the quiet spell ended"
+        );
     }
 }
