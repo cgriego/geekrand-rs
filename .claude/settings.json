@@ -15,8 +15,10 @@
     "deny": [
       "Read(./.secrets/**)",
       "Read(**/bgg_token)",
+      "Read(**/bgg_application_token)",
       "Read(**/*.token)",
       "Bash(cat:*bgg_token*)",
+      "Bash(cat:*bgg_application_token*)",
       "Bash(cat:*.secrets*)"
     ]
   },

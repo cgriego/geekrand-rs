@@ -25,7 +25,8 @@ The tasks that compile skip when no file they build from has changed since they 
 
 CI publishes the API docs and the coverage report to <https://cgriego.github.io/geekrand-rs/>.
 
-### BGG token
+### BGG application token
 
-The BoardGameGeek XML API requires a registered application token. Put it in `.secrets/bgg_token`
-(gitignored) and point `BGG_TOKEN_FILE` at it. In production it defaults to `/etc/secrets/bgg_token`.
+The BoardGameGeek XML API requires a registered application token. Put it in
+`.secrets/bgg_application_token` (gitignored) and point `BGG_APPLICATION_TOKEN_FILE` at it.
+In production it defaults to `/etc/secrets/bgg_application_token`.

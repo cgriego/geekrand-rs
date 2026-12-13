@@ -144,7 +144,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 2: `bgg` config and secrets
 
 - `ApplicationToken::from_file(path)`: trims whitespace and returns a `SecretString`.
-- The path comes from `BGG_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_token`, where Render mounts secret files.
+- The path comes from `BGG_APPLICATION_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_application_token`,
+  where Render mounts secret files.
 - A test checks that `Debug` output never contains the token.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
@@ -203,8 +204,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 - A multi-stage Dockerfile: `cargo-chef` caches dependency builds, the builder is `rust:<ver>-slim`,
   and the runtime is `gcr.io/distroless/cc-debian12:nonroot`. The target is an image of roughly 20–40 MB.
-- On Render's free tier, the token is a Secret File named `bgg_token`, which lands at `/etc/secrets/bgg_token`.
-  `PORT` is set by Render, and the health check path is `/healthz`.
+- On Render's free tier, the application token is a Secret File named `bgg_application_token`, which lands at
+  `/etc/secrets/bgg_application_token`. `PORT` is set by Render, and the health check path is `/healthz`.
 - Add a `docker build` job to CI, and optionally publish the image to GHCR.
 
 ### Later

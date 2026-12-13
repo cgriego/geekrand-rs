@@ -26,8 +26,9 @@ it current: tick off phases and add rows to the decisions log.
   is a region.
 - **Tests never touch the network.** Use fixtures in `fixtures/` and `wiremock`. Tests that hit the
   real BGG API are `#[ignore]` and run only on request.
-- **Secrets:** the BGG token is read from the file at `BGG_TOKEN_FILE` (default `/etc/secrets/bgg_token`;
-  locally `.secrets/bgg_token`). Never read, print, log or commit it. Keep it in `secrecy::SecretString`.
+- **Secrets:** the BGG application token is read from the file at `BGG_APPLICATION_TOKEN_FILE`
+  (default `/etc/secrets/bgg_application_token`; locally `.secrets/bgg_application_token`).
+  Never read, print, log or commit it. Keep it in `secrecy::SecretString`.
 - Be polite to BGG: limit concurrent requests and cache. Never write retry loops without backoff.
 
 ## Commands

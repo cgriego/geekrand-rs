@@ -14,10 +14,10 @@ pub struct ApplicationToken(SecretString);
 
 impl ApplicationToken {
     /// The environment variable that [`from_env`](Self::from_env) reads the token file's path from.
-    pub const FILE_VAR: &str = "BGG_TOKEN_FILE";
+    pub const FILE_VAR: &str = "BGG_APPLICATION_TOKEN_FILE";
 
     /// The token file's path when [`FILE_VAR`](Self::FILE_VAR) isn't set: where Render mounts secret files.
-    pub const DEFAULT_FILE: &str = "/etc/secrets/bgg_token";
+    pub const DEFAULT_FILE: &str = "/etc/secrets/bgg_application_token";
 
     /// Reads the token from the file that [`FILE_VAR`](Self::FILE_VAR) names, or from
     /// [`DEFAULT_FILE`](Self::DEFAULT_FILE) when it isn't set.
