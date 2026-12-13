@@ -15,9 +15,11 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Each job installs only the tools it needs, so `mise run` mustn't install the rest.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
-# Every check is a recipe in the justfile. Jobs install the tools with mise, at the versions and checksums in
-# mise.toml and mise.lock, and run the recipes, so `just ci` locally runs the same commands at the same versions.
+# Every check is a mise task in mise.toml. Jobs install the tools with mise, at the versions and checksums in
+# mise.toml and mise.lock, and run the tasks, so `mise run ci` locally runs the same commands at the same versions.
 # Steps marked `!cancelled()` run even after an earlier check fails, so one run reports every problem.
 jobs:
   lint:
@@ -37,24 +39,24 @@ jobs:
             echo "::add-matcher::.github/matchers/$matcher.json"
           done
       - if: ${{ !cancelled() }}
-        run: just typos
+        run: mise run typos
       - if: ${{ !cancelled() }}
-        run: just toml
+        run: mise run toml
       - if: ${{ !cancelled() }}
-        run: just yaml
+        run: mise run yaml
       - if: ${{ !cancelled() }}
-        run: just dependabot
+        run: mise run dependabot
       - if: ${{ !cancelled() }}
-        run: just markdown
+        run: mise run markdown
       - if: ${{ !cancelled() }}
-        run: just actionlint
+        run: mise run actionlint
       - if: ${{ !cancelled() }}
-        run: just zizmor
+        run: mise run zizmor
         env:
           # Read-only token for the audits that query GitHub, such as known-vulnerable actions.
           GH_TOKEN: ${{ github.token }}
       - if: ${{ !cancelled() }}
-        run: just shellcheck
+        run: mise run shellcheck
 
   rust-lint:
     name: rustfmt, cargo-deny, cargo-shear
@@ -67,14 +69,14 @@ jobs:
       - run: rustup toolchain install
       - uses: jdx/mise-action@v5
         with:
-          install_args: just cargo-deny github:Boshen/cargo-shear
+          install_args: cargo-deny github:Boshen/cargo-shear
       - run: echo "::add-matcher::.github/matchers/rust.json"
       - if: ${{ !cancelled() }}
-        run: just fmt
+        run: mise run fmt
       - if: ${{ !cancelled() }}
-        run: just deny
+        run: mise run deny
       - if: ${{ !cancelled() }}
-        run: just shear
+        run: mise run shear
 
   clippy:
     name: clippy
@@ -87,9 +89,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: jdx/mise-action@v5
         with:
-          install_args: just
+          install: false  # cargo is all these tasks need
       - run: echo "::add-matcher::.github/matchers/rust.json"
-      - run: just clippy
+      - run: mise run clippy
 
   test:
     name: test
@@ -102,9 +104,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: jdx/mise-action@v5
         with:
-          install_args: just
+          install: false  # cargo is all these tasks need
       - run: echo "::add-matcher::.github/matchers/rust.json"
-      - run: just test
+      - run: mise run test
 
   coverage:
     name: coverage
@@ -117,17 +119,17 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: jdx/mise-action@v5
         with:
-          install_args: just aqua:taiki-e/cargo-llvm-cov jq
+          install_args: aqua:taiki-e/cargo-llvm-cov jq
       - run: echo "::add-matcher::.github/matchers/rust.json"
       # Fails below 100% of lines, functions or regions.
-      - run: just coverage
+      - run: mise run coverage
       - name: Write coverage table to the job summary
         if: ${{ !cancelled() }}
         run: |
           {
             echo '## Coverage'
             echo
-            just coverage-summary
+            mise run coverage-summary
           } >> "$GITHUB_STEP_SUMMARY"
       # Downloadable from the run's summary page, and published to Pages from main.
       - if: ${{ !cancelled() }}
@@ -147,9 +149,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: jdx/mise-action@v5
         with:
-          install_args: just
+          install: false  # cargo is all these tasks need
       - run: echo "::add-matcher::.github/matchers/rust.json"
-      - run: just doc
+      - run: mise run doc
       # Downloadable from the run's summary page, and published to Pages from main.
       - uses: actions/upload-artifact@v7
         with:

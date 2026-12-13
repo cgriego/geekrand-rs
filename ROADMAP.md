@@ -228,4 +228,4 @@ and formatting, and `cargo release` with a changelog.
 | 8 | One shared rate limiter (about 5 s between requests) instead of concurrent fetching | The BGG docs say 500/503 means too many requests and recommend a 5-second wait. |
 | 9 | A registered application token is required | Docs require registration for server use; an unauthenticated request returns 401. Applied 2026-12-12. |
 | 10 | BGG's 0-for-unknown becomes `None`, and numbers that can't be 0 use `NonZero` types (`Option<NonZeroU32>`) | `Some(0)` can't be represented, so no caller can see BGG's "unknown" as a real 0. Counts where 0 is real data (plays) stay plain integers. |
-| 11 | Every check is a `just` recipe; its tools are pinned in `mise.toml`, with checksums and dependency trees in `mise.lock` | Local runs, the hooks and CI run the same commands with the same verified tools. |
+| 11 | Every check is a mise task; its tools are pinned in `mise.toml`, with checksums and dependency trees in `mise.lock` | Local runs, the hooks and CI run the same commands with the same verified tools, and one tool manages both. |

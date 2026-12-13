@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks before every commit, using the justfile's recipes. Enabled per clone with:
+# Checks before every commit, using the mise tasks in mise.toml. Enabled per clone with:
 #   git config core.hooksPath .githooks
 # Each linter runs only when files it covers are staged, so most commits stay fast.
 # Skip in an emergency with `git commit --no-verify`; CI still runs everything.
@@ -17,14 +17,18 @@ staged_matches() {
   grep -Eq "$1" <<<"$staged"
 }
 
-recipes=(fmt clippy typos)
-if staged_matches '\.rs$|(^|/)Cargo\.toml$'; then recipes+=(shear); fi
-if staged_matches '\.toml$'; then recipes+=(toml); fi
-if staged_matches '\.ya?ml$'; then recipes+=(yaml); fi
-if staged_matches '^\.github/dependabot\.yml$'; then recipes+=(dependabot); fi
-if staged_matches '\.md$'; then recipes+=(markdown); fi
-if staged_matches '^\.github/'; then recipes+=(actionlint zizmor); fi
-if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$|^justfile$'; then recipes+=(shellcheck); fi
+tasks=(fmt clippy typos)
+if staged_matches '\.rs$|(^|/)Cargo\.toml$'; then tasks+=(shear); fi
+if staged_matches '\.toml$'; then tasks+=(toml); fi
+if staged_matches '\.ya?ml$'; then tasks+=(yaml); fi
+if staged_matches '^\.github/dependabot\.yml$'; then tasks+=(dependabot); fi
+if staged_matches '\.md$'; then tasks+=(markdown); fi
+if staged_matches '^\.github/'; then tasks+=(actionlint zizmor); fi
+if staged_matches '^\.githooks/|^scripts/|^\.claude/hooks/|\.sh$'; then tasks+=(shellcheck); fi
 
-# mise exec puts the tools in mise.toml on PATH, whether or not the shell activates mise.
-mise exec -- just "${recipes[@]}"
+# mise runs several tasks given as `a ::: b ::: c`, in parallel.
+args=("${tasks[0]}")
+for task in "${tasks[@]:1}"; do
+  args+=(::: "$task")
+done
+mise run "${args[@]}"

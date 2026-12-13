@@ -1,6 +1,7 @@
-# Tools for the checks in the justfile, at the same versions locally and in CI. `mise install` installs them;
-# mise.lock pins each download's checksum per platform, and the npm and PyPI tools' dependency trees.
-# The Rust toolchain comes from rustup and rust-toolchain.toml instead.
+# Every check CI runs is a task here, with its tools pinned at the same versions locally and in CI. CI and the
+# git and Claude hooks run these tasks rather than repeating the commands. `mise run ci` runs every check;
+# `mise tasks` lists them. mise.lock pins each tool download's checksum per platform, and the npm and PyPI
+# tools' dependency trees. The Rust toolchain comes from rustup and rust-toolchain.toml instead.
 
 # The oldest mise tested with this lockfile.
 min_version = "2026.12.7"
@@ -10,8 +11,6 @@ lockfile = true
 lockfile_platforms = ["linux-x64", "macos-arm64"] # CI and local
 
 [tools]
-just = "1.59.0"
-
 # Rust
 cargo-deny = "0.22.3"
 "github:Boshen/cargo-shear" = "1.14.1"
@@ -32,3 +31,108 @@ yamllint = "1.38.0"
 node = "26.15.0"
 python = "3.15.3"
 uv = "0.13.14"
+
+# Tasks run with `sh -o errexit`, so each fails at its first failing command. In GitHub Actions
+# (GITHUB_ACTIONS=true), some tools switch to output that becomes pull request annotations.
+
+[tasks.ci]
+description = "Run every check CI runs, coverage included"
+depends = [
+    "fmt",
+    "clippy",
+    "test",
+    "doc",
+    "deny",
+    "shear",
+    "coverage",
+    "typos",
+    "toml",
+    "yaml",
+    "dependabot",
+    "markdown",
+    "actionlint",
+    "zizmor",
+    "shellcheck",
+]
+
+# Rust
+
+[tasks.fmt]
+description = "Check Rust formatting"
+run = "cargo fmt --all --check"
+
+[tasks.clippy]
+description = "Lint Rust code; warnings fail"
+run = "cargo clippy --workspace --all-targets --all-features --locked --quiet -- -D warnings"
+
+[tasks.test]
+description = "Run the tests and doctests"
+run = "cargo test --workspace --all-features --locked"
+
+[tasks.doc]
+description = "Build the API docs; warnings such as broken intra-doc links fail"
+env = { RUSTDOCFLAGS = "-D warnings" }
+run = "cargo doc --workspace --all-features --no-deps --locked"
+
+[tasks.deny]
+description = "Check dependency advisories, licenses, bans and sources"
+run = "cargo deny check"
+
+[tasks.shear]
+description = "Fail on dependencies that are declared but never used"
+run = "cargo shear"
+
+[tasks.coverage]
+description = "Measure test coverage, fail below 100%, and write an HTML report to target/coverage/html"
+run = [
+    "rustup component add llvm-tools 2>/dev/null",
+    "cargo llvm-cov --workspace --all-features --locked --no-report",
+    "cargo llvm-cov report --html --output-dir target/coverage",
+    "cargo llvm-cov report --show-missing-lines --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100",
+]
+
+[tasks.coverage-open]
+description = "Run coverage, then open the HTML report"
+depends = ["coverage"]
+run = "cargo llvm-cov report --open --output-dir target/coverage"
+
+[tasks.coverage-summary]
+description = "Print the coverage of the last coverage run as a Markdown table"
+# pipefail: fail when llvm-cov fails, not only when the last command does.
+shell = "bash -o errexit -o pipefail -c"
+run = "cargo llvm-cov report --json --summary-only | scripts/coverage-summary.sh"
+
+# Everything else
+
+[tasks.typos]
+description = "Check spelling in code and docs"
+run = "typos ${GITHUB_ACTIONS:+--format brief}"
+
+[tasks.toml]
+description = "Check TOML formatting and lint TOML"
+env = { RUST_LOG = "warn" }
+run = ["taplo fmt --check --diff", "taplo lint"]
+
+[tasks.yaml]
+description = "Lint YAML; warnings fail"
+run = "yamllint --strict ${GITHUB_ACTIONS:+--format github} ."
+
+[tasks.dependabot]
+description = "Validate dependabot.yml against its schema"
+run = "check-jsonschema --builtin-schema vendor.dependabot .github/dependabot.yml"
+
+[tasks.markdown]
+description = "Lint Markdown"
+run = "markdownlint-cli2"
+
+[tasks.actionlint]
+description = "Lint GitHub Actions workflows"
+run = "actionlint"
+
+[tasks.zizmor]
+description = "Audit GitHub Actions workflows and Dependabot config; online audits need GH_TOKEN"
+run = 'zizmor ${GITHUB_ACTIONS:+--format github} $([ -n "${GH_TOKEN:-}" ] || echo --offline) .'
+
+[tasks.shellcheck]
+description = "Lint every shell script"
+run = "SHELLCHECK_OPTS=${GITHUB_ACTIONS:+--format=gcc} scripts/shellcheck.sh"

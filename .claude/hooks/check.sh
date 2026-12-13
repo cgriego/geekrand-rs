@@ -19,14 +19,14 @@ command -v mise >/dev/null || { echo "check.sh: mise not on PATH; skipping" >&2;
 stamp=target/.stop-hook-fingerprint
 fingerprint=$(
   git ls-files -z --cached --others --exclude-standard -- \
-    '*.rs' '*Cargo.toml' Cargo.lock clippy.toml rust-toolchain.toml justfile fixtures |
+    '*.rs' '*Cargo.toml' Cargo.lock clippy.toml rust-toolchain.toml mise.toml fixtures |
     xargs -0 shasum 2>/dev/null | shasum | cut -d ' ' -f 1
 )
 if [[ -f $stamp && $(<"$stamp") == "$fingerprint" ]]; then
   exit 0
 fi
 
-if ! out=$(mise exec -- just clippy test 2>&1); then
+if ! out=$(mise run clippy ::: test 2>&1); then
   printf 'clippy or the tests failed. Fix them before finishing:\n%s\n' "$out" >&2
   exit 2
 fi

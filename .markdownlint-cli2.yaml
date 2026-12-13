@@ -5,6 +5,6 @@ config:
     line_length: 120
     # Tables can't be wrapped.
     tables: false
-# Files to lint, for the CLI (`just markdown`) and the CI action alike.
+# Files to lint.
 globs:
   - "**/*.md"

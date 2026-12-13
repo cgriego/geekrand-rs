@@ -22,7 +22,7 @@ it current: tick off phases and add rows to the decisions log.
 - **No `unwrap()`/`expect()`/`panic!` in non-test code** unless an invariant makes it impossible;
   then use `expect("why this can't fail")`.
 - **No `unsafe`** (it's forbidden by the lints).
-- **Coverage stays at 100%** of lines, functions and regions (`just coverage`). Test error paths too: each `?`
+- **Coverage stays at 100%** of lines, functions and regions (`mise run coverage`). Test error paths too: each `?`
   is a region.
 - **Tests never touch the network.** Use fixtures in `fixtures/` and `wiremock`. Tests that hit the
   real BGG API are `#[ignore]` and run only on request.
@@ -32,19 +32,18 @@ it current: tick off phases and add rows to the decisions log.
 
 ## Commands
 
-Every check is a recipe in the `justfile`; CI jobs, the git hook and the Stop hook call those recipes.
+Every check is a task in `mise.toml`; CI jobs, the git hook and the Stop hook run those tasks.
 Add or change a check there, never inline in a workflow or hook. Tools and their versions live in `mise.toml`
-(`mise install`; checksums in `mise.lock`), never in a workflow. Run recipes through `mise exec --` when the
-shell doesn't activate mise.
+too (`mise install`; checksums in `mise.lock`), never in a workflow.
 
 ```sh
-just ci          # every check CI runs, coverage included
-just clippy test # any recipes by name; `just` lists them
-just coverage    # fails below 100% of lines, functions and regions; HTML in target/coverage/html
+mise run ci               # every check CI runs, in parallel, coverage included
+mise run clippy ::: test  # several tasks by name; `mise tasks` lists them
+mise run coverage         # fails below 100% of lines, functions and regions; HTML in target/coverage/html
 ```
 
 CI annotates pull requests with findings where the tool supports it, and publishes the docs and the coverage
-report to GitHub Pages from `main`. The Stop hook (`.claude/hooks/check.sh`) runs `just clippy test` before
+report to GitHub Pages from `main`. The Stop hook (`.claude/hooks/check.sh`) runs `mise run clippy ::: test` before
 Claude finishes, skipping when no Rust-related file changed since its last pass. The pre-commit hook
 (`.githooks/`) runs fmt, clippy and typos, plus each linter whose files are staged; enable it with
 `git config core.hooksPath .githooks`.

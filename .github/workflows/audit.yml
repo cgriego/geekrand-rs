@@ -1,7 +1,7 @@
 name: Audit
 
 # CI checks advisories on every push. This catches the ones published while nothing is pushed:
-# vulnerable, unmaintained or yanked dependencies, through the same `just deny` recipe.
+# vulnerable, unmaintained or yanked dependencies, through the same `deny` task as CI.
 on:
   schedule:
     - cron: "17 6 * * 1"  # Mondays, 06:17 UTC
@@ -17,6 +17,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # Each job installs only the tools it needs, so `mise run` mustn't install the rest.
+  MISE_TASK_RUN_AUTO_INSTALL: "false"
 
 jobs:
   deny:
@@ -30,5 +32,5 @@ jobs:
       - run: rustup toolchain install
       - uses: jdx/mise-action@v5
         with:
-          install_args: just cargo-deny
-      - run: just deny
+          install_args: cargo-deny
+      - run: mise run deny
