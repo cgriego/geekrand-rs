@@ -28,6 +28,11 @@ pub enum Error {
     #[error("the BGG application token is blank")]
     BlankApplicationToken,
 
+    /// BGG answered 401 Unauthorized: the application token is invalid, revoked or not yet approved.
+    /// Retrying won't help.
+    #[error("BGG rejected the application token")]
+    Unauthorized,
+
     /// The HTTP request failed, or BGG answered with an error status.
     #[error("HTTP request to BGG failed")]
     Http(#[from] reqwest::Error),

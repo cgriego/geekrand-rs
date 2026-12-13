@@ -2,6 +2,7 @@
 
 use std::collections::BTreeSet;
 
+use reqwest::StatusCode;
 use secrecy::ExposeSecret;
 use url::Url;
 
@@ -48,8 +49,9 @@ impl BggClient {
     ///
     /// # Errors
     ///
-    /// [`Error::Http`] if the request fails or BGG answers with an error status, and the errors of
-    /// [`Thing::list_from_xml`] for the response.
+    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Http`] if the request
+    /// fails or BGG answers with another error status, and the errors of [`Thing::list_from_xml`] for
+    /// the response.
     pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
         let body = self.get("thing", &query.pairs()).await?;
 
@@ -57,11 +59,7 @@ impl BggClient {
     }
 
     /// Sends a GET request to `endpoint` with the application token, and returns the body of a success response.
-    async fn get(
-        &self,
-        endpoint: &str,
-        query: &[(&str, String)],
-    ) -> Result<String, reqwest::Error> {
+    async fn get(&self, endpoint: &str, query: &[(&str, String)]) -> Result<String, Error> {
         let response = self
             .http
             // Not Url::join, which would replace the base's last path segment unless it ends in `/`.
@@ -74,7 +72,15 @@ impl BggClient {
             .send()
             .await?;
 
-        response.error_for_status()?.text().await
+        if response.status() == StatusCode::UNAUTHORIZED {
+            return Err(Error::Unauthorized);
+        }
+
+        response
+            .error_for_status()?
+            .text()
+            .await
+            .map_err(Error::from)
     }
 }
 
@@ -265,7 +271,21 @@ mod tests {
 
         assert!(matches!(
             client(&server).thing(&query(&[37111])).await,
-            Err(Error::Http(error)) if error.status() == Some(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
+            Err(Error::Http(error)) if error.status() == Some(StatusCode::INTERNAL_SERVER_ERROR)
         ));
+    }
+
+    #[tokio::test]
+    async fn a_401_is_unauthorized_and_sent_once() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let result = client(&server).thing(&query(&[37111])).await;
+
+        assert!(matches!(result, Err(Error::Unauthorized)), "{result:?}");
     }
 }

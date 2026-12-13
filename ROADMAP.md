@@ -157,7 +157,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery` and `BggClient::thing` (one request, no retries yet) are done.
+**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet) and `Error::Unauthorized` are done.
 
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
