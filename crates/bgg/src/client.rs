@@ -53,6 +53,19 @@ impl BggClient {
         }
     }
 
+    /// How many requests from this client are waiting for their turn.
+    #[must_use]
+    pub fn waiting_requests(&self) -> u32 {
+        self.rate_limiter.waiting()
+    }
+
+    /// About how long a request made now would wait for its turn before it is sent. Requests that give
+    /// up while waiting make it an overestimate.
+    #[must_use]
+    pub fn estimated_wait(&self) -> Duration {
+        self.rate_limiter.estimated_wait()
+    }
+
     /// Fetches the things `query` asks for.
     ///
     /// # Errors
@@ -287,6 +300,14 @@ mod tests {
         client.thing(&query(&[37111])).await.unwrap();
 
         assert!(start.elapsed() >= interval, "{:?}", start.elapsed());
+    }
+
+    #[tokio::test]
+    async fn a_new_client_has_no_requests_waiting() {
+        let client = BggClient::new("abc123".parse().unwrap());
+
+        assert_eq!(client.waiting_requests(), 0);
+        assert_eq!(client.estimated_wait(), Duration::ZERO);
     }
 
     #[tokio::test]

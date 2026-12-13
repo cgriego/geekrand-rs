@@ -157,8 +157,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized` and
-the rate limiter are done.
+**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized`, the
+rate limiter and its queue depth are done.
 
 - `BggClient { http, application_token, base_url, rate_limiter }`. `with_base_url` points it at a test server;
   tests in the crate set timings through its private fields, so callers get no knobs that make it less polite.
@@ -169,9 +169,9 @@ the rate limiter are done.
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by
   `tokio::time::timeout`, frees its slot for the next.
-- **Queue depth:** the limiter counts waiting callers, with a guard that a caller who gives up also releases, and
-  reports them with an estimated wait (time to the next slot, plus one interval per caller ahead), so a front end
-  can decide before it queues.
+- **Queue depth:** the limiter counts waiting callers, with a guard that a caller who gives up also releases.
+  `BggClient::waiting_requests` and `BggClient::estimated_wait` (time to the next slot, plus one interval per
+  caller ahead) let a front end decide before it queues.
 - **202 polling:** "queued" isn't an error. Polls go through their own shared limiter, with an interval shorter
   than `REQUEST_INTERVAL` (BGG gives no figure; tune it against the live API), steady, with no growth or jitter.
   After a maximum total wait, `Error::StillQueued`.

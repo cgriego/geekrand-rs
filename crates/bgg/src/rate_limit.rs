@@ -1,16 +1,26 @@
 //! Spacing between requests.
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use tokio::sync::Mutex;
 use tokio::time::{self, Instant};
 
 /// Spaces calls to [`wait`](Self::wait) at least an interval apart, across every task that shares it.
 #[derive(Debug)]
 pub(crate) struct RateLimiter {
     interval: Duration,
+    // Held for a whole wait, so calls go one at a time in the order they came: tokio's Mutex is fair.
+    turn: tokio::sync::Mutex<()>,
+    // Locked only briefly and never across an `.await`, so the queue can be measured while a call sleeps.
+    state: Mutex<State>,
+}
+
+#[derive(Debug)]
+struct State {
     // When the next call may go.
-    next: Mutex<Instant>,
+    next: Instant,
+    // Calls inside `wait`, including one sleeping until its slot.
+    waiting: u32,
 }
 
 impl RateLimiter {
@@ -18,17 +28,55 @@ impl RateLimiter {
     pub(crate) fn new(interval: Duration) -> Self {
         Self {
             interval,
-            next: Mutex::new(Instant::now()),
+            turn: tokio::sync::Mutex::new(()),
+            state: Mutex::new(State {
+                next: Instant::now(),
+                waiting: 0,
+            }),
         }
     }
 
-    /// Waits for the next free slot, then takes it.
+    /// Waits for the next free slot, then takes it. A call dropped before its slot leaves the slot to
+    /// the next, since `next` only moves once the sleep is over.
     pub(crate) async fn wait(&self) {
-        // Holding the lock through the sleep queues later callers behind this one, in the order they
-        // called: tokio's Mutex is fair.
-        let mut next = self.next.lock().await;
-        time::sleep_until(*next).await;
-        *next = Instant::now() + self.interval;
+        let _waiting = Waiting::new(self);
+        let _turn = self.turn.lock().await;
+        let next = self.state().next;
+        time::sleep_until(next).await;
+        self.state().next = Instant::now() + self.interval;
+    }
+
+    /// How many calls are waiting for a slot, including one sleeping until its slot comes.
+    pub(crate) fn waiting(&self) -> u32 {
+        self.state().waiting
+    }
+
+    /// About how long a call made now would wait for its slot: until the next slot, plus an interval for
+    /// each call ahead. Calls that give up later make it an overestimate.
+    pub(crate) fn estimated_wait(&self) -> Duration {
+        let state = self.state();
+        state.next.saturating_duration_since(Instant::now()) + self.interval * state.waiting
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        // A panic while the lock was held would poison it, but every update leaves `State` whole.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// Counts a call as waiting until it's dropped, whether the call took its slot or gave up.
+struct Waiting<'a>(&'a RateLimiter);
+
+impl<'a> Waiting<'a> {
+    fn new(limiter: &'a RateLimiter) -> Self {
+        limiter.state().waiting += 1;
+        Self(limiter)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.state().waiting -= 1;
     }
 }
 
@@ -92,5 +140,45 @@ mod tests {
 
         assert!(given_up.is_err(), "the first wait should have given up");
         assert_eq!(next, INTERVAL, "the next wait should take the freed slot");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_idle_limiter_has_no_wait() {
+        let limiter = RateLimiter::new(INTERVAL);
+
+        assert_eq!(limiter.waiting(), 0);
+        assert_eq!(limiter.estimated_wait(), Duration::ZERO);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_estimate_counts_the_next_slot_and_each_caller_ahead() {
+        let limiter = RateLimiter::new(INTERVAL);
+        limiter.wait().await;
+        // One second in, one caller sleeps until its slot at 5s and one queues for 10s.
+        let probe = async {
+            time::sleep(Duration::from_secs(1)).await;
+            (limiter.waiting(), limiter.estimated_wait())
+        };
+
+        let ((waiting, estimate), (), ()) = tokio::join!(probe, limiter.wait(), limiter.wait());
+
+        assert_eq!(waiting, 2);
+        assert_eq!(
+            estimate,
+            Duration::from_secs(14),
+            "a new caller's slot at 15s"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_caller_that_gives_up_stops_counting() {
+        let limiter = RateLimiter::new(INTERVAL);
+        limiter.wait().await;
+
+        let given_up = time::timeout(Duration::from_secs(1), limiter.wait()).await;
+
+        assert!(given_up.is_err(), "the wait should have given up");
+        assert_eq!(limiter.waiting(), 0);
+        assert_eq!(limiter.estimated_wait(), Duration::from_secs(4));
     }
 }
