@@ -19,4 +19,8 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+
+    /// The application token file holds nothing but whitespace.
+    #[error("the BGG application token file {} is blank", .path.display())]
+    BlankApplicationToken { path: PathBuf },
 }

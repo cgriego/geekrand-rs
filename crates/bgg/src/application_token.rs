@@ -16,14 +16,22 @@ impl ApplicationToken {
     ///
     /// # Errors
     ///
-    /// [`Error::ApplicationTokenFile`] if the file can't be read.
+    /// [`Error::ApplicationTokenFile`] if the file can't be read, and [`Error::BlankApplicationToken`] if
+    /// it holds nothing but whitespace.
     pub fn from_file(path: &Path) -> Result<Self, Error> {
         let contents = fs::read_to_string(path).map_err(|source| Error::ApplicationTokenFile {
             path: path.to_path_buf(),
             source,
         })?;
 
-        Ok(Self(SecretString::from(contents.trim())))
+        let token = contents.trim();
+        if token.is_empty() {
+            return Err(Error::BlankApplicationToken {
+                path: path.to_path_buf(),
+            });
+        }
+
+        Ok(Self(SecretString::from(token)))
     }
 }
 
@@ -47,6 +55,17 @@ mod tests {
         let token = ApplicationToken::from_file(file.path()).unwrap();
 
         assert_eq!(token.expose_secret(), "abc123");
+    }
+
+    #[test]
+    fn blank_file_is_a_blank_application_token_error() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "  ").unwrap();
+
+        assert!(matches!(
+            ApplicationToken::from_file(file.path()),
+            Err(Error::BlankApplicationToken { path }) if path == file.path()
+        ));
     }
 
     #[test]
