@@ -3,7 +3,7 @@
 use secrecy::ExposeSecret;
 use url::Url;
 
-use crate::{ApplicationToken, Error, Thing, ThingIds};
+use crate::{ApplicationToken, Error, Thing, ThingQuery};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`].
 #[derive(Debug)]
@@ -42,26 +42,24 @@ impl BggClient {
         }
     }
 
-    /// Fetches the things with these ids, with their statistics.
+    /// Fetches the things `query` asks for.
     ///
     /// # Errors
     ///
     /// [`Error::Http`] if the request fails or BGG answers with an error status, and the errors of
     /// [`Thing::list_from_xml`] for the response.
-    pub async fn thing(&self, ids: &ThingIds) -> Result<Vec<Thing>, Error> {
-        let ids = ids
-            .as_slice()
-            .iter()
-            .map(|id| id.get().to_string())
-            .collect::<Vec<_>>()
-            .join(",");
-        let body = self.get("thing", &[("id", &ids), ("stats", "1")]).await?;
+    pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
+        let body = self.get("thing", &query.pairs()).await?;
 
         Thing::list_from_xml(&body)
     }
 
     /// Sends a GET request to `endpoint` with the application token, and returns the body of a success response.
-    async fn get(&self, endpoint: &str, query: &[(&str, &str)]) -> Result<String, reqwest::Error> {
+    async fn get(
+        &self,
+        endpoint: &str,
+        query: &[(&str, String)],
+    ) -> Result<String, reqwest::Error> {
         let response = self
             .http
             // Not Url::join, which would replace the base's last path segment unless it ends in `/`.
@@ -80,11 +78,11 @@ impl BggClient {
 
 #[cfg(test)]
 mod tests {
-    use wiremock::matchers::{header, method, path, query_param};
+    use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::ThingId;
+    use crate::{ThingId, ThingIds};
 
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
 
@@ -92,8 +90,9 @@ mod tests {
         BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap())
     }
 
-    fn ids(ids: &[u32]) -> ThingIds {
-        ThingIds::try_from(ids.iter().copied().map(ThingId::new).collect::<Vec<_>>()).unwrap()
+    fn query(ids: &[u32]) -> ThingQuery {
+        let ids = ids.iter().copied().map(ThingId::new).collect::<Vec<_>>();
+        ThingQuery::new(ThingIds::try_from(ids).unwrap())
     }
 
     #[test]
@@ -116,9 +115,24 @@ mod tests {
             .mount(&server)
             .await;
 
-        let things = client(&server).thing(&ids(&[37111, 36218])).await.unwrap();
+        let things = client(&server)
+            .thing(&query(&[37111, 36218]).stats(true))
+            .await
+            .unwrap();
 
         assert_eq!(things, Thing::list_from_xml(THING_2013).unwrap());
+    }
+
+    #[tokio::test]
+    async fn thing_leaves_out_stats_unless_asked() {
+        let server = MockServer::start().await;
+        Mock::given(query_param_is_missing("stats"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        client(&server).thing(&query(&[37111])).await.unwrap();
     }
 
     #[tokio::test]
@@ -134,7 +148,7 @@ mod tests {
             let base_url = format!("{}/{base_url}", server.uri()).parse().unwrap();
             let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
 
-            client.thing(&ids(&[37111])).await.unwrap();
+            client.thing(&query(&[37111])).await.unwrap();
         }
     }
 
@@ -144,7 +158,7 @@ mod tests {
         let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
 
         assert!(matches!(
-            client.thing(&ids(&[37111])).await,
+            client.thing(&query(&[37111])).await,
             Err(Error::Http(_))
         ));
     }
@@ -158,7 +172,7 @@ mod tests {
             .await;
 
         assert!(matches!(
-            client(&server).thing(&ids(&[37111])).await,
+            client(&server).thing(&query(&[37111])).await,
             Err(Error::Http(error)) if error.status() == Some(reqwest::StatusCode::INTERNAL_SERVER_ERROR)
         ));
     }

@@ -8,6 +8,7 @@ mod collection;
 mod error;
 mod id;
 mod name;
+mod query;
 mod thing;
 mod xml;
 
@@ -17,4 +18,5 @@ pub use collection::{Collection, CollectionItem};
 pub use error::Error;
 pub use id::{ThingId, ThingIds};
 pub use name::Name;
+pub use query::ThingQuery;
 pub use thing::{Link, LinkTarget, Statistics, Thing, ThingKind};

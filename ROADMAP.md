@@ -157,11 +157,12 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingIds` and `BggClient::thing` (one request, no retries yet) are done.
+**Status:** in progress. `ThingIds`, `ThingQuery` and `BggClient::thing` (one request, no retries yet) are done.
 
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
-  and `async fn thing(&self, ids) -> Result<Vec<Thing>, Error>` (up to 20 ids).
+  and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
+  `ThingIds` (1 to 20) and BGG's options, such as `stats`, off unless the caller asks.
 - **Rate limiting:** one limiter shared by every request from the client, spacing requests about 5 seconds apart
   and configurable for tests. Callers can't bypass it.
 - **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
@@ -241,3 +242,4 @@ and formatting, and `cargo release` with a changelog.
 | 10 | BGG's 0-for-unknown becomes `None`, and numbers that can't be 0 use `NonZero` types (`Option<NonZeroU32>`) | `Some(0)` can't be represented, so no caller can see BGG's "unknown" as a real 0. Counts where 0 is real data (plays) stay plain integers. |
 | 11 | Every check is a mise task; its tools are pinned in `mise.toml`, with checksums and dependency trees in `mise.lock` | Local runs, the hooks and CI run the same commands with the same verified tools, and one tool manages the toolchain, the tools and the tasks. |
 | 12 | `bgg` reads `BGG_APPLICATION_TOKEN_FILE` itself, with the Render default | Every front end finds the token the same way without repeating the variable and the default; `from_file` stays for callers that choose their own path. |
+| 13 | Each `bgg` request takes a query type with BGG's own options (`ThingQuery`, `CollectionQuery`), defaulting as BGG does | The client stays faithful to the API; which options `geekrand` needs, such as `stats`, is its own choice, made where it caches. |
