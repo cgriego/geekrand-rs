@@ -158,7 +158,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
 **Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized`, the
-rate limiter and its queue depth, and the per-attempt timeout are done.
+rate limiter and its queue depth, and the per-attempt timeout with `Error::Timeout` are done.
 
 - `BggClient { http, application_token, base_url, rate_limiter }`. `with_base_url` points it at a test server;
   tests in the crate set timings through its private fields, so callers get no knobs that make it less polite.
@@ -181,8 +181,9 @@ rate limiter and its queue depth, and the per-attempt timeout are done.
   `Retry-After`; both are handled as standard HTTP.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
   forever. Each request has `BggClient::ATTEMPT_TIMEOUT` (30 seconds) from connecting until the whole body has
-  arrived; time waiting for the rate limiter doesn't count. A timeout is `Error::Http` with `is_timeout()`. Tests
-  set a shorter one. Callers with a deadline wrap the call in `tokio::time::timeout`.
+  arrived; time waiting for the rate limiter doesn't count. A timeout is `Error::Timeout`, with the time allowed
+  and the HTTP error as its source; `Error::Http` has no `From`, so no `?` can turn a timeout into it. Tests set a
+  shorter one. Callers with a deadline wrap the call in `tokio::time::timeout`.
 - **401** becomes `Error::Unauthorized`, keeping the body as its message and the HTTP error as its source. BGG
   sends a message when the application token is missing and none when it is invalid. It's never retried.
 - reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a

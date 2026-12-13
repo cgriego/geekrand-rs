@@ -76,9 +76,9 @@ impl BggClient {
     ///
     /// # Errors
     ///
-    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Http`] if the request
-    /// fails, takes longer than [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT) or BGG answers with another error status, and the errors of [`Thing::list_from_xml`] for
-    /// the response.
+    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Timeout`] if it takes longer
+    /// than [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT), [`Error::Http`] if the request fails or BGG answers
+    /// with another error status, and the errors of [`Thing::list_from_xml`] for the response.
     pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
         let body = self.get("thing", &query.pairs()).await?;
 
@@ -100,10 +100,14 @@ impl BggClient {
             .query(query)
             .timeout(self.attempt_timeout)
             .send()
-            .await?;
+            .await
+            .map_err(|source| self.http_error(source))?;
 
         match response.error_for_status_ref() {
-            Ok(_) => response.text().await.map_err(Error::from),
+            Ok(_) => response
+                .text()
+                .await
+                .map_err(|source| self.http_error(source)),
             Err(source) if source.status() == Some(StatusCode::UNAUTHORIZED) => {
                 // The status is the error; a body that can't be read only loses the detail.
                 let message = response
@@ -114,7 +118,19 @@ impl BggClient {
                     .filter(|message| !message.is_empty());
                 Err(Error::Unauthorized { message, source })
             }
-            Err(source) => Err(Error::from(source)),
+            Err(source) => Err(Error::Http(source)),
+        }
+    }
+
+    /// [`Error::Timeout`] if `source` is a timeout, otherwise [`Error::Http`].
+    fn http_error(&self, source: reqwest::Error) -> Error {
+        if source.is_timeout() {
+            Error::Timeout {
+                after: self.attempt_timeout,
+                source,
+            }
+        } else {
+            Error::Http(source)
         }
     }
 }
@@ -395,11 +411,15 @@ mod tests {
         let mut client = client(&server);
         client.attempt_timeout = Duration::from_millis(50);
 
-        let result = client.thing(&query(&[37111])).await;
+        let error = client.thing(&query(&[37111])).await.unwrap_err();
 
+        assert_eq!(
+            error.to_string(),
+            "BGG didn't finish responding within 50ms"
+        );
         assert!(
-            matches!(&result, Err(Error::Http(error)) if error.is_timeout()),
-            "{result:?}"
+            matches!(&error, Error::Timeout { after, source } if *after == Duration::from_millis(50) && source.is_timeout()),
+            "{error:?}"
         );
     }
 
@@ -419,7 +439,7 @@ mod tests {
 
         drop(server.join().unwrap());
         assert!(
-            matches!(&result, Ok(Err(Error::Http(error))) if error.is_timeout()),
+            matches!(&result, Ok(Err(Error::Timeout { .. }))),
             "{result:?}"
         );
     }

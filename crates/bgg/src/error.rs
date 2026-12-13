@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// Errors returned by this crate.
 #[derive(Debug, thiserror::Error)]
@@ -37,9 +38,18 @@ pub enum Error {
         source: reqwest::Error,
     },
 
+    /// BGG didn't finish responding within `after`, the time allowed for one request. It may be busy;
+    /// trying again later may work.
+    #[error("BGG didn't finish responding within {after:?}")]
+    Timeout {
+        after: Duration,
+        #[source]
+        source: reqwest::Error,
+    },
+
     /// The HTTP request failed, or BGG answered with an error status.
     #[error("HTTP request to BGG failed")]
-    Http(#[from] reqwest::Error),
+    Http(#[source] reqwest::Error),
 
     /// A `thing` request was given no ids, or more distinct ids than [`ThingQuery::MAX_IDS`](crate::ThingQuery::MAX_IDS).
     #[error(
