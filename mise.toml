@@ -1,7 +1,8 @@
 # Every check CI runs is a task here, with its tools pinned at the same versions locally and in CI. CI and the
 # git and Claude hooks run these tasks rather than repeating the commands. `mise run ci` runs every check;
 # `mise tasks` lists them. mise.lock pins each tool download's checksum per platform, and the npm and PyPI
-# tools' dependency trees. The Rust toolchain comes from rustup and rust-toolchain.toml instead.
+# tools' dependency trees. The Rust toolchain is pinned in rust-toolchain.toml, which editors and
+# plain cargo read too.
 
 # The oldest mise tested with this lockfile.
 min_version = "2026.12.7"
@@ -9,6 +10,8 @@ min_version = "2026.12.7"
 [settings]
 lockfile = true
 lockfile_platforms = ["linux-x64", "macos-arm64"] # CI and local
+# Install the Rust toolchain that rust-toolchain.toml names, through rustup (installed too if missing).
+idiomatic_version_file_enable_tools = ["rust"]
 
 [tools]
 # Rust

@@ -28,9 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      # cargo-deny reads the dependency graph through cargo.
-      - run: rustup toolchain install
       - uses: jdx/mise-action@v5
         with:
-          install_args: cargo-deny
+          install_args: rust cargo-deny
       - run: mise run deny

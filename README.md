@@ -8,8 +8,8 @@ Work in progress. See [ROADMAP.md](ROADMAP.md) for the roadmap.
 ## Development
 
 ```sh
-brew install mise rustup              # the tool and toolchain managers (or see mise.jdx.dev and rustup.rs)
-mise trust && mise install            # every check's tool, at the versions in mise.toml
+brew install mise                     # or see mise.jdx.dev
+mise trust && mise install            # the Rust toolchain and every check's tool
 git config core.hooksPath .githooks   # once per clone: runs the checks that apply to each commit
 mise tasks                            # lists the checks
 mise run ci                           # runs every check CI runs, in parallel, test coverage included
@@ -19,7 +19,7 @@ mise run coverage-open                # runs coverage and opens the HTML report
 Every check is a task in `mise.toml`. CI runs the same tasks with the same tool versions, checked against the
 checksums in `mise.lock`. `mise outdated` lists newer releases; `mise upgrade --bump` moves to them and updates
 the lockfile.
-The Rust toolchain version is pinned in `rust-toolchain.toml` and installs automatically.
+mise installs the Rust toolchain that `rust-toolchain.toml` pins, through rustup.
 CI publishes the API docs and the coverage report to <https://cgriego.github.io/geekrand-rs/>.
 
 ### BGG token

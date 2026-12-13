@@ -13,3 +13,6 @@ bgg_token
 # Local-only notes and personal Claude instructions
 CLAUDE.local.md
 notes/
+
+# Personal mise overrides
+mise.local.toml
