@@ -99,20 +99,30 @@ run = "cargo deny check"
 description = "Fail on dependencies that are declared but never used"
 run = "cargo shear"
 
-[tasks.coverage]
-description = "Measure test coverage, fail below 100%, and write an HTML report to target/coverage/html"
+[tasks.coverage-data]
+description = "Run the tests with coverage instrumentation; the reports read what this records"
+hide = true
 sources = ["{{vars.rust_sources}}"]
-outputs = ["target/coverage/html/index.html"]
+outputs = { auto = true }
 run = [
     "rustup component add llvm-tools 2>/dev/null",
     "cargo llvm-cov --workspace --all-features --locked --no-report",
+]
+
+[tasks.coverage]
+description = "Measure test coverage, fail below 100%, and write an HTML report to target/coverage/html"
+depends = ["coverage-data"]
+sources = ["{{vars.rust_sources}}"]
+outputs = ["target/coverage/html/index.html"]
+run = [
     "cargo llvm-cov report --html --output-dir target/coverage",
     "cargo llvm-cov report --show-missing-lines --fail-under-lines 100 --fail-under-functions 100 --fail-under-regions 100",
 ]
 
+# Doesn't depend on `coverage`, which fails below 100%: the report matters most then.
 [tasks.coverage-open]
-description = "Run coverage, then open the HTML report"
-depends = ["coverage"]
+description = "Measure test coverage and open the HTML report, at any coverage"
+depends = ["coverage-data"]
 run = "cargo llvm-cov report --open --output-dir target/coverage"
 
 [tasks.coverage-summary]

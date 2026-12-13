@@ -13,7 +13,7 @@ mise trust && mise install           # installs the Rust toolchain and every che
 git config core.hooksPath .githooks  # once per clone: runs the checks that apply to each commit
 mise tasks                           # lists the checks
 mise run ci                          # runs every check CI runs, in parallel, test coverage included
-mise run coverage-open               # runs coverage and opens the HTML report
+mise run coverage-open               # measures coverage and opens the HTML report, even below 100%
 ```
 
 Every check is a task in `mise.toml`, and CI runs the same tasks. mise installs the Rust toolchain that
