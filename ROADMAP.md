@@ -157,12 +157,12 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingIds`, `ThingQuery` and `BggClient::thing` (one request, no retries yet) are done.
+**Status:** in progress. `ThingQuery` and `BggClient::thing` (one request, no retries yet) are done.
 
 - `BggClient { http: reqwest::Client, token, base_url }`, with a builder so tests can inject a base URL and timings.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
-  `ThingIds` (1 to 20) and BGG's options, such as `stats`, off unless the caller asks.
+  1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
 - **Rate limiting:** one limiter shared by every request from the client, spacing requests about 5 seconds apart
   and configurable for tests. Callers can't bypass it.
 - **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum

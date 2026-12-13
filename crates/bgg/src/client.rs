@@ -3,7 +3,7 @@
 use secrecy::ExposeSecret;
 use url::Url;
 
-use crate::{ApplicationToken, Error, Thing, ThingQuery};
+use crate::{ApplicationToken, Error, Thing, ThingId};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`].
 #[derive(Debug)]
@@ -76,13 +76,64 @@ impl BggClient {
     }
 }
 
+/// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) things, and what to include with them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ThingQuery {
+    ids: Vec<ThingId>,
+    stats: bool,
+}
+
+impl ThingQuery {
+    /// The most ids BGG accepts in one `thing` request. Split longer lists with
+    /// `ids.chunks(ThingQuery::MAX_IDS)`.
+    pub const MAX_IDS: usize = 20;
+
+    /// A request for these things, with nothing optional included.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::ThingIdCount`] unless there are 1 to [`MAX_IDS`](Self::MAX_IDS) ids.
+    pub fn new(ids: &[ThingId]) -> Result<Self, Error> {
+        if !(1..=Self::MAX_IDS).contains(&ids.len()) {
+            return Err(Error::ThingIdCount { count: ids.len() });
+        }
+
+        Ok(Self {
+            ids: ids.to_vec(),
+            stats: false,
+        })
+    }
+
+    /// Whether to include ranks and ratings (BGG's `stats=1`). Off by default.
+    #[must_use]
+    pub const fn stats(mut self, stats: bool) -> Self {
+        self.stats = stats;
+        self
+    }
+
+    /// The query string's name-value pairs.
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        let ids = self
+            .ids
+            .iter()
+            .map(|id| id.get().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+
+        let mut pairs = vec![("id", ids)];
+        if self.stats {
+            pairs.push(("stats", "1".to_owned()));
+        }
+        pairs
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::{ThingId, ThingIds};
 
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
 
@@ -90,9 +141,35 @@ mod tests {
         BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap())
     }
 
+    /// `ThingId`s for these numbers.
+    fn ids(ids: impl IntoIterator<Item = u32>) -> Vec<ThingId> {
+        ids.into_iter().map(ThingId::new).collect()
+    }
+
     fn query(ids: &[u32]) -> ThingQuery {
-        let ids = ids.iter().copied().map(ThingId::new).collect::<Vec<_>>();
-        ThingQuery::new(ThingIds::try_from(ids).unwrap())
+        ThingQuery::new(&self::ids(ids.iter().copied())).unwrap()
+    }
+
+    #[test]
+    fn thing_query_takes_one_to_max_ids() {
+        assert!(ThingQuery::new(&ids([1])).is_ok());
+        assert!(ThingQuery::new(&ids(1..=20)).is_ok());
+    }
+
+    #[test]
+    fn no_ids_is_a_thing_id_count_error() {
+        assert!(matches!(
+            ThingQuery::new(&[]),
+            Err(Error::ThingIdCount { count: 0 })
+        ));
+    }
+
+    #[test]
+    fn more_than_max_ids_is_a_thing_id_count_error() {
+        assert!(matches!(
+            ThingQuery::new(&ids(1..=21)),
+            Err(Error::ThingIdCount { count: 21 })
+        ));
     }
 
     #[test]
