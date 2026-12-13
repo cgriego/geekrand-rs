@@ -137,6 +137,10 @@ impl ThingQuery {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
     use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -273,6 +277,34 @@ mod tests {
             client(&server).thing(&query(&[37111])).await,
             Err(Error::Http(error)) if error.status() == Some(StatusCode::INTERNAL_SERVER_ERROR)
         ));
+    }
+
+    #[tokio::test]
+    async fn a_body_cut_off_partway_is_an_http_error() {
+        // wiremock always sends whole responses, so a bare server promises 100 bytes and sends 6.
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let base_url = format!("http://{}", listener.local_addr().unwrap());
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            while !request.ends_with(b"\r\n\r\n") {
+                let read = stream.read(&mut buffer).unwrap();
+                request.extend_from_slice(&buffer[..read]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items")
+                .unwrap();
+        });
+        let client = BggClient::with_base_url("abc123".parse().unwrap(), base_url.parse().unwrap());
+
+        let result = client.thing(&query(&[37111])).await;
+
+        server.join().unwrap();
+        assert!(
+            matches!(&result, Err(Error::Http(error)) if error.is_body() || error.is_decode()),
+            "{result:?}"
+        );
     }
 
     #[tokio::test]
