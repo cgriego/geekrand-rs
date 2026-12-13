@@ -5,9 +5,11 @@ use std::time::Duration;
 
 use reqwest::StatusCode;
 use secrecy::ExposeSecret;
+use tokio::time;
 use url::Url;
 
 use crate::rate_limit::RateLimiter;
+use crate::retry::Backoff;
 use crate::{ApplicationToken, Error, Thing, ThingId};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`], starting each at least
@@ -19,6 +21,7 @@ pub struct BggClient {
     base_url: Url,
     rate_limiter: RateLimiter,
     attempt_timeout: Duration,
+    backoff: Backoff,
 }
 
 impl BggClient {
@@ -31,6 +34,17 @@ impl BggClient {
     /// The longest one request may take, from connecting until the whole body has arrived. Time spent
     /// waiting for the rate limiter doesn't count.
     pub const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(30);
+
+    /// The most times one call sends its request: the first attempt and up to 3 retries. A request is retried
+    /// when BGG answers 429 Too Many Requests, 500 Internal Server Error or 503 Service Unavailable.
+    pub const MAX_ATTEMPTS: u32 = 4;
+
+    /// The wait before the first retry. Each later wait doubles, up to [`MAX_RETRY_DELAY`](Self::MAX_RETRY_DELAY).
+    /// A retry then waits its turn at the rate limiter like any other request.
+    pub const FIRST_RETRY_DELAY: Duration = Duration::from_secs(5);
+
+    /// The longest wait before a retry.
+    pub const MAX_RETRY_DELAY: Duration = Duration::from_secs(60);
 
     /// A client for BGG XML API2.
     ///
@@ -56,6 +70,11 @@ impl BggClient {
             base_url,
             rate_limiter: RateLimiter::new(Self::REQUEST_INTERVAL),
             attempt_timeout: Self::ATTEMPT_TIMEOUT,
+            backoff: Backoff::new(
+                Self::FIRST_RETRY_DELAY,
+                Self::MAX_RETRY_DELAY,
+                Self::MAX_ATTEMPTS,
+            ),
         }
     }
 
@@ -85,9 +104,26 @@ impl BggClient {
         Thing::list_from_xml(&body)
     }
 
-    /// Sends a GET request to `endpoint` with the application token once the rate limiter allows, and returns
-    /// the body of a success response.
+    /// Sends a GET request to `endpoint` with the application token, retrying with backoff while BGG may answer
+    /// differently later, and returns the body of a success response.
     async fn get(&self, endpoint: &str, query: &[(&str, String)]) -> Result<String, Error> {
+        let mut attempt = 1;
+        loop {
+            let result = self.attempt(endpoint, query).await;
+            if let Err(error) = &result
+                && is_retryable(error)
+                && let Some(delay) = self.backoff.delay_after(attempt)
+            {
+                time::sleep(delay).await;
+                attempt += 1;
+            } else {
+                return result;
+            }
+        }
+    }
+
+    /// Sends the request once, when the rate limiter allows.
+    async fn attempt(&self, endpoint: &str, query: &[(&str, String)]) -> Result<String, Error> {
         self.rate_limiter.wait().await;
         let response = self
             .http
@@ -133,6 +169,19 @@ impl BggClient {
             Error::Http(source)
         }
     }
+}
+
+/// Whether BGG may answer differently if asked again later.
+fn is_retryable(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Http(source) if source.status().is_some_and(|status| matches!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS
+                | StatusCode::INTERNAL_SERVER_ERROR
+                | StatusCode::SERVICE_UNAVAILABLE
+        ))
+    )
 }
 
 /// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) distinct things, and what to include with them.
@@ -192,7 +241,6 @@ mod tests {
     use std::net::{TcpListener, TcpStream};
     use std::thread;
 
-    use tokio::time;
     use wiremock::matchers::{header, method, path, query_param, query_param_is_missing};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -223,8 +271,16 @@ mod tests {
         (base_url.parse().unwrap(), server)
     }
 
+    /// The most attempts a test client makes.
+    const TEST_ATTEMPTS: u32 = 3;
+
+    /// A client for `server` that waits neither between requests nor before retries, so tests run quickly.
     fn client(server: &MockServer) -> BggClient {
-        BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap())
+        let mut client =
+            BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap());
+        client.rate_limiter = RateLimiter::new(Duration::ZERO);
+        client.backoff = Backoff::new(Duration::ZERO, Duration::ZERO, TEST_ATTEMPTS);
+        client
     }
 
     /// `ThingId`s for these numbers.
@@ -369,17 +425,91 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_error_status_is_an_http_error() {
+    async fn other_error_statuses_are_http_errors_sent_once() {
+        for status in [
+            StatusCode::BAD_REQUEST,
+            StatusCode::FORBIDDEN,
+            StatusCode::NOT_FOUND,
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(status))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let result = client(&server).thing(&query(&[37111])).await;
+
+            assert!(
+                matches!(&result, Err(Error::Http(error)) if error.status() == Some(status)),
+                "{result:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_429_500_or_503_is_retried_until_it_succeeds() {
+        for status in [
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(status))
+                .up_to_n_times(1)
+                .expect(1)
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+                .expect(1)
+                .mount(&server)
+                .await;
+
+            let result = client(&server).thing(&query(&[37111])).await;
+
+            assert!(result.is_ok(), "{status}: {result:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_lasting_503_is_returned_after_the_last_attempt() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(500))
+            .respond_with(ResponseTemplate::new(503))
+            .expect(u64::from(TEST_ATTEMPTS))
             .mount(&server)
             .await;
 
-        assert!(matches!(
-            client(&server).thing(&query(&[37111])).await,
-            Err(Error::Http(error)) if error.status() == Some(StatusCode::INTERNAL_SERVER_ERROR)
-        ));
+        let result = client(&server).thing(&query(&[37111])).await;
+
+        assert!(
+            matches!(&result, Err(Error::Http(error)) if error.status() == Some(StatusCode::SERVICE_UNAVAILABLE)),
+            "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn retries_wait_out_the_backoff() {
+        // Real time, as in requests_start_a_request_interval_apart.
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(503))
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.backoff = Backoff::new(Duration::from_millis(20), Duration::from_secs(1), 3);
+        let start = std::time::Instant::now();
+
+        client.thing(&query(&[37111])).await.unwrap_err();
+
+        // 20ms before the second attempt and 40ms before the third.
+        assert!(
+            start.elapsed() >= Duration::from_millis(60),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[tokio::test]

@@ -9,6 +9,7 @@ mod error;
 mod id;
 mod name;
 mod rate_limit;
+mod retry;
 mod thing;
 mod xml;
 

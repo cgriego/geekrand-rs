@@ -157,11 +157,13 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing` (one request, no retries yet), `Error::Unauthorized`, the
-rate limiter and its queue depth, and the per-attempt timeout with `Error::Timeout` are done.
+**Status:** in progress. `ThingQuery`, `BggClient::thing`, `Error::Unauthorized`, the rate limiter and its queue
+depth, the per-attempt timeout with `Error::Timeout`, and retries of 429, 500 and 503 with exponential backoff are
+done. Next: retry timeouts, add jitter, honor `Retry-After`, then 202 polling.
 
-- `BggClient { http, application_token, base_url, rate_limiter }`. `with_base_url` points it at a test server;
-  tests in the crate set timings through its private fields, so callers get no knobs that make it less polite.
+- `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, backoff }`. `with_base_url` points
+  it at a test server; tests in the crate set timings through its private fields, so callers get no knobs that
+  make it less polite.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
   1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
@@ -176,9 +178,13 @@ rate limiter and its queue depth, and the per-attempt timeout with `Error::Timeo
   than `REQUEST_INTERVAL` (BGG gives no figure; tune it against the live API), steady, with no growth or jitter.
   After a maximum total wait, `Error::StillQueued`.
 - **Retries:** on 429, 500, 503 and timed-out attempts, back off exponentially with a cap and jitter, up to a
-  maximum number of attempts. A `Retry-After` in seconds is a minimum wait; one longer than the cap returns
-  `Error::Throttled` at once, never clamped to retry sooner than asked. BGG's docs mention neither 429 nor
-  `Retry-After`; both are handled as standard HTTP.
+  maximum number of attempts: `BggClient::MAX_ATTEMPTS` (4), waiting `FIRST_RETRY_DELAY` (5 seconds) before the
+  first retry and doubling up to `MAX_RETRY_DELAY` (60 seconds). `Backoff::delay_after` returns `None` after the
+  last attempt, so there's no retry without a delay. Each retry then waits its turn at the rate limiter; the
+  backoff itself sleeps outside the queue. After the last attempt the caller gets that attempt's error. A
+  `Retry-After` in seconds is a minimum wait; one longer than the cap returns `Error::Throttled` at once, never
+  clamped to retry sooner than asked. BGG's docs mention neither 429 nor `Retry-After`; both are handled as
+  standard HTTP.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
   forever. Each request has `BggClient::ATTEMPT_TIMEOUT` (30 seconds) from connecting until the whole body has
   arrived; time waiting for the rate limiter doesn't count. A timeout is `Error::Timeout`, with the time allowed
@@ -275,3 +281,4 @@ and formatting, and `cargo release` with a changelog.
 | 17 | `Retry-After` is a minimum, and one past the cap fails at once | Clamping it would retry sooner than the server asked; the caller decides what to do with a long wait. |
 | 18 | `geekrand-web` fetches uncached collections in the background, and the page refreshes until they're cached | A pick for several uncached users takes far longer than a web request should, with requests 5 seconds apart and 202 polling. |
 | 19 | One per-attempt timeout, no separate connect timeout | The attempt timeout already runs from connecting, so a host that never answers still fails in bounded time. A connect timeout would need `reqwest::Client::builder()`, which can fail, and can't be tested without the network. |
+| 20 | A retry sleeps its backoff outside the rate limiter's queue, then queues like any request | A caller backing off holds no slot, so others' requests go ahead; the retry still keeps the interval from every other request. |
