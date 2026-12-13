@@ -167,7 +167,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
   and configurable for tests. Callers can't bypass it.
 - **Retries:** on 202, 500, 503 and 429, back off exponentially with a cap and jitter. Stop after a maximum
   number of attempts or a maximum total wait. Honour `Retry-After` when it's present.
-- **401** becomes `Error::Unauthorized`: missing, invalid or revoked token. It's never retried.
+- **401** becomes `Error::Unauthorized`, keeping the body as its message and the HTTP error as its source. BGG
+  sends a message when the application token is missing and none when it is invalid. It's never retried.
 - reqwest with `default-features = false` and only its `rustls` and `query` features: no OpenSSL, and a
   smaller image. (In reqwest 0.13, rustls is the default TLS and the feature is named `rustls`.)
 - **Tests:** `wiremock` scripts the server (202, 202, 200; 503 then 200; 401; `<errors>`), and

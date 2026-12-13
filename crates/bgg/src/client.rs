@@ -72,15 +72,20 @@ impl BggClient {
             .send()
             .await?;
 
-        if response.status() == StatusCode::UNAUTHORIZED {
-            return Err(Error::Unauthorized);
+        match response.error_for_status_ref() {
+            Ok(_) => response.text().await.map_err(Error::from),
+            Err(source) if source.status() == Some(StatusCode::UNAUTHORIZED) => {
+                // The status is the error; a body that can't be read only loses the detail.
+                let message = response
+                    .text()
+                    .await
+                    .ok()
+                    .map(|body| body.trim().to_owned())
+                    .filter(|message| !message.is_empty());
+                Err(Error::Unauthorized { message, source })
+            }
+            Err(source) => Err(Error::from(source)),
         }
-
-        response
-            .error_for_status()?
-            .text()
-            .await
-            .map_err(Error::from)
     }
 }
 
@@ -316,8 +321,38 @@ mod tests {
             .mount(&server)
             .await;
 
-        let result = client(&server).thing(&query(&[37111])).await;
+        let error = client(&server).thing(&query(&[37111])).await.unwrap_err();
 
-        assert!(matches!(result, Err(Error::Unauthorized)), "{result:?}");
+        assert!(
+            matches!(error, Error::Unauthorized { message: None, .. }),
+            "{error:?}"
+        );
+        assert_eq!(error.to_string(), "BGG rejected the application token");
+    }
+
+    #[tokio::test]
+    async fn a_401_keeps_bgg_s_message_and_the_http_error() {
+        // The body BGG sent to a request without an application token, 2026-12-13.
+        let body = "Unauthorized. See https://boardgamegeek.com/using_the_xml_api";
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(401).set_body_string(body))
+            .mount(&server)
+            .await;
+
+        let error = client(&server).thing(&query(&[37111])).await.unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!("BGG rejected the application token: {body}")
+        );
+        assert!(
+            matches!(
+                &error,
+                Error::Unauthorized { message: Some(message), source }
+                    if message == body && source.status() == Some(StatusCode::UNAUTHORIZED)
+            ),
+            "{error:?}"
+        );
     }
 }

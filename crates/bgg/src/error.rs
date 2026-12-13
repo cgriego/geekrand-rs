@@ -29,9 +29,13 @@ pub enum Error {
     BlankApplicationToken,
 
     /// BGG answered 401 Unauthorized: the application token is invalid, revoked or not yet approved.
-    /// Retrying won't help.
-    #[error("BGG rejected the application token")]
-    Unauthorized,
+    /// Retrying won't help. `message` is the response body, which BGG leaves empty for some causes.
+    #[error("BGG rejected the application token{}", detail(.message.as_deref()))]
+    Unauthorized {
+        message: Option<String>,
+        #[source]
+        source: reqwest::Error,
+    },
 
     /// The HTTP request failed, or BGG answered with an error status.
     #[error("HTTP request to BGG failed")]
@@ -43,4 +47,9 @@ pub enum Error {
         crate::ThingQuery::MAX_IDS
     )]
     ThingIdCount { count: usize },
+}
+
+/// `": message"`, or nothing without a message.
+fn detail(message: Option<&str>) -> String {
+    message.map_or_else(String::new, |message| format!(": {message}"))
 }
