@@ -22,7 +22,11 @@ pub enum Error {
 
     /// The application token file holds nothing but whitespace.
     #[error("the BGG application token file {} is blank", .path.display())]
-    BlankApplicationToken { path: PathBuf },
+    BlankApplicationTokenFile { path: PathBuf },
+
+    /// The application token was nothing but whitespace.
+    #[error("the BGG application token is blank")]
+    BlankApplicationToken,
 
     /// The HTTP request failed, or BGG answered with an error status.
     #[error("HTTP request to BGG failed")]

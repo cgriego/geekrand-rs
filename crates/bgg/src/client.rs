@@ -75,7 +75,7 @@ mod tests {
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
 
     fn client(server: &MockServer) -> BggClient {
-        BggClient::with_base_url(ApplicationToken::for_tests("abc123"), &server.uri())
+        BggClient::with_base_url("abc123".parse().unwrap(), &server.uri())
     }
 
     fn ids(ids: &[u32]) -> ThingIds {
@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn new_targets_bgg() {
-        let client = BggClient::new(ApplicationToken::for_tests("abc123"));
+        let client = BggClient::new("abc123".parse().unwrap());
 
         assert_eq!(client.base_url, BggClient::BASE_URL);
     }
@@ -109,7 +109,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_unusable_base_url_is_an_http_error() {
-        let client = BggClient::with_base_url(ApplicationToken::for_tests("abc123"), "not a url");
+        let client = BggClient::with_base_url("abc123".parse().unwrap(), "not a url");
 
         assert!(matches!(
             client.thing(&ids(&[37111])).await,
