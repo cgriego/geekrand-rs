@@ -143,7 +143,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 2: `bgg` config and secrets
 
-- `Token::from_file(path)`: trims whitespace and returns a `SecretString`.
+- `ApplicationToken::from_file(path)`: trims whitespace and returns a `SecretString`.
 - The path comes from `BGG_TOKEN_FILE`, defaulting to `/etc/secrets/bgg_token`, where Render mounts secret files.
 - A test checks that `Debug` output never contains the token.
 

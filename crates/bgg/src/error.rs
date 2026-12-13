@@ -12,9 +12,9 @@ pub enum Error {
     #[error("could not parse BGG response")]
     Parse(#[from] quick_xml::DeError),
 
-    /// The token file couldn't be read.
-    #[error("could not read the BGG token from {}", .path.display())]
-    TokenFile {
+    /// The application token file couldn't be read.
+    #[error("could not read the BGG application token from {}", .path.display())]
+    ApplicationTokenFile {
         path: PathBuf,
         #[source]
         source: std::io::Error,
