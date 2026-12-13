@@ -9,7 +9,8 @@ use secrecy::{ExposeSecret, SecretString};
 use crate::Error;
 
 /// A token for a registered BGG application. It's read from a file, which keeps it out of the environment
-/// and the command line.
+/// and the command line. Its `Debug` output shows `[REDACTED]` in place of the token.
+#[derive(Debug)]
 pub struct ApplicationToken(SecretString);
 
 impl ApplicationToken {
@@ -80,6 +81,17 @@ mod tests {
         let token = ApplicationToken::from_file(file.path()).unwrap();
 
         assert_eq!(token.expose_secret(), "abc123");
+    }
+
+    #[test]
+    fn debug_output_hides_the_token() {
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        writeln!(file, "abc123").unwrap();
+        let token = ApplicationToken::from_file(file.path()).unwrap();
+
+        let debug = format!("{token:?}");
+
+        assert!(!debug.contains("abc123"), "the token leaked: {debug}");
     }
 
     #[test]
