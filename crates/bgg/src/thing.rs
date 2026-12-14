@@ -14,7 +14,8 @@ use crate::{Error, Name, ThingId};
 #[non_exhaustive]
 pub struct Thing {
     pub id: ThingId,
-    pub kind: ThingKind,
+    /// BGG's `type`.
+    pub thing_type: ThingType,
     /// The primary name.
     pub name: Name,
     /// Every other name BGG lists, such as translated titles.
@@ -41,9 +42,12 @@ pub struct Statistics {
     pub rank: Option<NonZeroU32>,
 }
 
-/// A type of thing to ask BGG for, by the name it uses in requests. To tell what kind a thing in a response
-/// is, see [`Thing::kind`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A type of thing, by BGG's name for it: `type` on things, `subtype` in collections.
+///
+/// A name BGG sends that this crate doesn't know is kept as [`Unrecognized`](Self::Unrecognized). Only
+/// parsing a response creates one, so a request can only send names that BGG itself uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum ThingType {
     BoardGame,
     BoardGameExpansion,
@@ -52,11 +56,29 @@ pub enum ThingType {
     /// An issue of a role-playing game periodical.
     RpgIssue,
     VideoGame,
+    Unrecognized(UnrecognizedThingType),
 }
 
+/// A thing type name from BGG that this crate doesn't recognize; [`ThingType::as_str`] gives the name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnrecognizedThingType(String);
+
 impl ThingType {
-    /// BGG's name for it in a request.
-    pub(crate) const fn as_str(self) -> &'static str {
+    pub(crate) fn from_bgg(name: &str) -> Self {
+        match name {
+            "boardgame" => Self::BoardGame,
+            "boardgameexpansion" => Self::BoardGameExpansion,
+            "boardgameaccessory" => Self::BoardGameAccessory,
+            "rpgitem" => Self::RpgItem,
+            "rpgissue" => Self::RpgIssue,
+            "videogame" => Self::VideoGame,
+            _ => Self::Unrecognized(UnrecognizedThingType(name.to_owned())),
+        }
+    }
+
+    /// BGG's name for it.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
         match self {
             Self::BoardGame => "boardgame",
             Self::BoardGameExpansion => "boardgameexpansion",
@@ -64,19 +86,9 @@ impl ThingType {
             Self::RpgItem => "rpgitem",
             Self::RpgIssue => "rpgissue",
             Self::VideoGame => "videogame",
+            Self::Unrecognized(UnrecognizedThingType(name)) => name,
         }
     }
-}
-
-/// What kind of thing an id refers to, as read from a response. To ask for a kind in a request, use
-/// [`ThingType`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum ThingKind {
-    BoardGame,
-    Expansion,
-    /// Accessories, video games and anything else.
-    Other,
 }
 
 /// A `<link>` from a thing to something related to it.
@@ -177,7 +189,7 @@ struct RawItems {
 #[derive(Deserialize)]
 struct RawItem {
     #[serde(rename = "@type")]
-    kind: String,
+    thing_type: String,
     #[serde(rename = "@id")]
     id: u32,
     image: Option<String>,
@@ -256,7 +268,7 @@ impl TryFrom<RawItem> for Thing {
 
         Ok(Self {
             id: ThingId::new(raw.id),
-            kind: ThingKind::from_type(&raw.kind),
+            thing_type: ThingType::from_bgg(&raw.thing_type),
             name,
             alternate_names,
             year_published: known(raw.year_published),
@@ -269,16 +281,6 @@ impl TryFrom<RawItem> for Thing {
             statistics: raw.statistics.map(Statistics::try_from).transpose()?,
             links: raw.links.into_iter().map(Link::from).collect(),
         })
-    }
-}
-
-impl ThingKind {
-    fn from_type(kind: &str) -> Self {
-        match kind {
-            "boardgame" => Self::BoardGame,
-            "boardgameexpansion" => Self::Expansion,
-            _ => Self::Other,
-        }
     }
 }
 
@@ -372,7 +374,7 @@ mod tests {
             things,
             vec![Thing {
                 id: ThingId::new(37111),
-                kind: ThingKind::BoardGame,
+                thing_type: ThingType::BoardGame,
                 name: name("Battlestar Galactica", 1),
                 alternate_names: vec![
                     name("Battlestar Galactica: Das Brettspiel", 1),
@@ -408,7 +410,7 @@ mod tests {
             .unwrap()
             .remove(0);
 
-        assert_eq!(thing.kind, ThingKind::Expansion);
+        assert_eq!(thing.thing_type, ThingType::BoardGameExpansion);
         assert_eq!(thing.name.value, "Dominion: Seaside");
     }
 
@@ -587,15 +589,30 @@ mod tests {
     }
 
     #[test]
-    fn other_kinds_are_other() {
+    fn unrecognized_types_keep_bgg_s_name() {
         let xml = r#"
             <items>
-              <item type="boardgameaccessory" id="7">
+              <item type="boardgamecollectible" id="7">
                 <name type="primary" sortindex="1" value="Card Sleeves"/>
               </item>
             </items>"#;
 
-        assert_eq!(Thing::list_from_xml(xml).unwrap()[0].kind, ThingKind::Other);
+        let thing_type = &Thing::list_from_xml(xml).unwrap()[0].thing_type;
+
+        assert!(matches!(thing_type, ThingType::Unrecognized(_)));
+        assert_eq!(thing_type.as_str(), "boardgamecollectible");
+    }
+
+    #[test]
+    fn a_thing_without_a_type_is_a_parse_error() {
+        let xml = r#"
+            <items>
+              <item id="7">
+                <name type="primary" sortindex="1" value="Card Sleeves"/>
+              </item>
+            </items>"#;
+
+        assert!(matches!(Thing::list_from_xml(xml), Err(Error::Parse(_))));
     }
 
     #[test]
@@ -636,18 +653,19 @@ mod tests {
         ));
     }
 
+    const RECOGNIZED: [ThingType; 6] = [
+        ThingType::BoardGame,
+        ThingType::BoardGameExpansion,
+        ThingType::BoardGameAccessory,
+        ThingType::RpgItem,
+        ThingType::RpgIssue,
+        ThingType::VideoGame,
+    ];
+
     #[test]
     fn thing_types_have_bgg_s_names() {
         assert_eq!(
-            [
-                ThingType::BoardGame,
-                ThingType::BoardGameExpansion,
-                ThingType::BoardGameAccessory,
-                ThingType::RpgItem,
-                ThingType::RpgIssue,
-                ThingType::VideoGame,
-            ]
-            .map(ThingType::as_str),
+            RECOGNIZED.each_ref().map(ThingType::as_str),
             [
                 "boardgame",
                 "boardgameexpansion",
@@ -657,5 +675,12 @@ mod tests {
                 "videogame",
             ]
         );
+    }
+
+    #[test]
+    fn bgg_s_names_are_recognized() {
+        for thing_type in RECOGNIZED {
+            assert_eq!(ThingType::from_bgg(thing_type.as_str()), thing_type);
+        }
     }
 }

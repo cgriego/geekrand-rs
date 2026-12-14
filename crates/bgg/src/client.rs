@@ -223,14 +223,14 @@ impl CollectionQuery {
     /// Which type of thing to list (BGG's `subtype`). BGG lists board games by default, and counts
     /// expansions among them; leave those out with [`exclude_subtype`](Self::exclude_subtype).
     #[must_use]
-    pub const fn subtype(mut self, subtype: ThingType) -> Self {
+    pub fn subtype(mut self, subtype: ThingType) -> Self {
         self.subtype = Some(subtype);
         self
     }
 
     /// Which type of thing to leave out (BGG's `excludesubtype`). Nothing by default.
     #[must_use]
-    pub const fn exclude_subtype(mut self, subtype: ThingType) -> Self {
+    pub fn exclude_subtype(mut self, subtype: ThingType) -> Self {
         self.excluded_subtype = Some(subtype);
         self
     }
@@ -247,8 +247,11 @@ impl CollectionQuery {
     fn pairs(&self) -> Vec<(&'static str, String)> {
         let options = [
             self.own.value().map(|value| ("own", value)),
-            self.subtype.map(|subtype| ("subtype", subtype.as_str())),
+            self.subtype
+                .as_ref()
+                .map(|subtype| ("subtype", subtype.as_str())),
             self.excluded_subtype
+                .as_ref()
                 .map(|subtype| ("excludesubtype", subtype.as_str())),
         ];
 
