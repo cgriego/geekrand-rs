@@ -157,7 +157,7 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username only so far),
+**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username and `own` so far),
 `BggClient::collection` (no 202 polling yet), `Error::Unauthorized`, the rate limiter and its queue
 depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and `Error::Unavailable` with
 exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry waits at least that long,
@@ -171,7 +171,9 @@ live request interval.
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
   1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks. A `CollectionQuery` holds
   a username that isn't blank (`Error::BlankUsername`, so a blank one costs no request) and BGG's filters, such
-  as `own`, `subtype`, `excludesubtype` and `stats`, unset unless the caller asks.
+  as `own`, `subtype`, `excludesubtype` and `stats`, unset unless the caller asks. BGG's yes-or-no collection
+  filters (`own`, `played`, `wishlist` and the rest) take a `CollectionFilter`: `Any` (left out, the default),
+  `Only` (`1`) or `Excluded` (`0`). Other endpoints' `=1` options are plain on/off, so they stay `bool`.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by

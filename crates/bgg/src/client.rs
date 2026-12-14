@@ -195,6 +195,7 @@ impl BggClient {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CollectionQuery {
     username: String,
+    own: CollectionFilter,
 }
 
 impl CollectionQuery {
@@ -211,12 +212,48 @@ impl CollectionQuery {
 
         Ok(Self {
             username: username.to_owned(),
+            own: CollectionFilter::Any,
         })
+    }
+
+    /// Whether to keep only the games the user owns, or only those they don't (BGG's `own`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn own(mut self, own: CollectionFilter) -> Self {
+        self.own = own;
+        self
     }
 
     /// The query string's name-value pairs.
     fn pairs(&self) -> Vec<(&'static str, String)> {
-        vec![("username", self.username.clone())]
+        let mut pairs = vec![("username", self.username.clone())];
+        if let Some(value) = self.own.value() {
+            pairs.push(("own", value.to_owned()));
+        }
+        pairs
+    }
+}
+
+/// How a collection query filters on one of BGG's yes-or-no fields, such as whether the user owns a game.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum CollectionFilter {
+    /// Don't filter on it: BGG's default.
+    #[default]
+    Any,
+    /// Keep only the items where it's set (`1`).
+    Only,
+    /// Leave out the items where it's set (`0`).
+    Excluded,
+}
+
+impl CollectionFilter {
+    /// The parameter's value, or `None` to leave it out.
+    const fn value(self) -> Option<&'static str> {
+        match self {
+            Self::Any => None,
+            Self::Only => Some("1"),
+            Self::Excluded => Some("0"),
+        }
     }
 }
 
@@ -357,6 +394,35 @@ mod tests {
                 "{username:?}"
             );
         }
+    }
+
+    /// `cgriego`'s collection query with `own` set to `filter`, as query pairs.
+    fn own_pairs(filter: CollectionFilter) -> Vec<(&'static str, String)> {
+        CollectionQuery::new("cgriego").unwrap().own(filter).pairs()
+    }
+
+    #[test]
+    fn collection_query_leaves_out_filters_by_default() {
+        assert_eq!(
+            CollectionQuery::new("cgriego").unwrap().pairs(),
+            [("username", "cgriego".to_owned())]
+        );
+        assert_eq!(
+            own_pairs(CollectionFilter::Any),
+            own_pairs(CollectionFilter::default())
+        );
+    }
+
+    #[test]
+    fn collection_query_sends_only_as_1_and_excluded_as_0() {
+        assert_eq!(
+            own_pairs(CollectionFilter::Only),
+            [("username", "cgriego".to_owned()), ("own", "1".to_owned())]
+        );
+        assert_eq!(
+            own_pairs(CollectionFilter::Excluded),
+            [("username", "cgriego".to_owned()), ("own", "0".to_owned())]
+        );
     }
 
     #[tokio::test]
