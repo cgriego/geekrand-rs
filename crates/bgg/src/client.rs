@@ -95,9 +95,10 @@ impl BggClient {
     ///
     /// # Errors
     ///
-    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Timeout`] if it takes longer
-    /// than [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT), [`Error::Http`] if the request fails or BGG answers
-    /// with another error status, and the errors of [`Thing::list_from_xml`] for the response.
+    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Busy`] if BGG is still busy
+    /// after the last attempt, [`Error::Timeout`] if the last attempt takes longer than
+    /// [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT), [`Error::Http`] if the request fails or BGG answers with
+    /// another error status, and the errors of [`Thing::list_from_xml`] for the response.
     pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
         let body = self.get("thing", &query.pairs()).await?;
 
@@ -154,6 +155,11 @@ impl BggClient {
                     .filter(|message| !message.is_empty());
                 Err(Error::Unauthorized { message, source })
             }
+            Err(source) if retry::is_busy(response.status()) => Err(Error::Busy {
+                status: response.status(),
+                retry_after: retry::retry_after(response.headers()),
+                source,
+            }),
             Err(source) => Err(Error::Http(source)),
         }
     }
@@ -472,8 +478,34 @@ mod tests {
         let result = client(&server).thing(&query(&[37111])).await;
 
         assert!(
-            matches!(&result, Err(Error::Http(error)) if error.status() == Some(StatusCode::SERVICE_UNAVAILABLE)),
+            matches!(
+                &result,
+                Err(Error::Busy { status: StatusCode::SERVICE_UNAVAILABLE, retry_after: None, source })
+                    if source.status() == Some(StatusCode::SERVICE_UNAVAILABLE)
+            ),
             "{result:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_busy_answer_keeps_bgg_s_retry_after() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "120"))
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.retry_policy = RetryPolicy::new(Duration::ZERO, Duration::ZERO, 1);
+
+        let error = client.thing(&query(&[37111])).await.unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "BGG is too busy to answer: 429 Too Many Requests"
+        );
+        assert!(
+            matches!(error, Error::Busy { retry_after: Some(after), .. } if after == Duration::from_secs(120)),
+            "{error:?}"
         );
     }
 

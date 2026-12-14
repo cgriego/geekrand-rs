@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
+use reqwest::StatusCode;
+
 /// Errors returned by this crate.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
@@ -47,7 +49,18 @@ pub enum Error {
         source: reqwest::Error,
     },
 
-    /// The HTTP request failed, or BGG answered with an error status.
+    /// BGG answered 429 Too Many Requests, 500 Internal Server Error or 503 Service Unavailable, as it does
+    /// when it's throttling requests, on every attempt the client made. `retry_after` is how long BGG asked
+    /// the client to wait, when its `Retry-After` header gave a number of seconds.
+    #[error("BGG is too busy to answer: {status}")]
+    Busy {
+        status: StatusCode,
+        retry_after: Option<Duration>,
+        #[source]
+        source: reqwest::Error,
+    },
+
+    /// The HTTP request failed, or BGG answered with an error status not covered by another variant.
     #[error("HTTP request to BGG failed")]
     Http(#[source] reqwest::Error),
 

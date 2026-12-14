@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use reqwest::StatusCode;
+use reqwest::header::{HeaderMap, RETRY_AFTER};
 
 use crate::Error;
 
@@ -36,25 +37,63 @@ impl RetryPolicy {
     }
 }
 
-/// Whether BGG may answer differently if asked again later: a timeout, or a status that says BGG is busy.
+/// Whether BGG may answer differently if asked again later: a timeout, or a sign BGG is busy.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    match error {
-        Error::Timeout { .. } => true,
-        Error::Http(source) => source.status().is_some_and(|status| {
-            matches!(
-                status,
-                StatusCode::TOO_MANY_REQUESTS
-                    | StatusCode::INTERNAL_SERVER_ERROR
-                    | StatusCode::SERVICE_UNAVAILABLE
-            )
-        }),
-        _ => false,
-    }
+    matches!(error, Error::Timeout { .. } | Error::Busy { .. })
+}
+
+/// Whether `status` is one BGG answers with when it's throttling requests.
+pub(crate) fn is_busy(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::INTERNAL_SERVER_ERROR
+            | StatusCode::SERVICE_UNAVAILABLE
+    )
+}
+
+/// How long a response's `Retry-After` header asks the client to wait, when it gives a number of seconds.
+/// The other form, an HTTP date, is ignored.
+pub(crate) fn retry_after(headers: &HeaderMap) -> Option<Duration> {
+    let seconds = headers.get(RETRY_AFTER)?.to_str().ok()?.parse().ok()?;
+    Some(Duration::from_secs(seconds))
 }
 
 #[cfg(test)]
 mod tests {
+    use reqwest::header::HeaderValue;
+
     use super::*;
+
+    /// Headers with this `Retry-After` value.
+    fn retry_after_header(value: &[u8]) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(RETRY_AFTER, HeaderValue::from_bytes(value).unwrap());
+        headers
+    }
+
+    #[test]
+    fn retry_after_in_seconds_is_read() {
+        assert_eq!(retry_after(&retry_after_header(b"120")), Some(120 * SECOND));
+    }
+
+    #[test]
+    fn no_retry_after_is_none() {
+        assert_eq!(retry_after(&HeaderMap::new()), None);
+    }
+
+    #[test]
+    fn a_retry_after_date_is_ignored() {
+        assert_eq!(
+            retry_after(&retry_after_header(b"Wed, 21 Oct 2015 07:28:00 GMT")),
+            None
+        );
+    }
+
+    #[test]
+    fn a_retry_after_that_isn_t_text_is_ignored() {
+        assert_eq!(retry_after(&retry_after_header(b"\xff")), None);
+    }
 
     const SECOND: Duration = Duration::from_secs(1);
 
