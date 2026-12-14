@@ -157,12 +157,12 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username and `own` so far),
-`BggClient::collection` (no 202 polling yet), `Error::Unauthorized`, the rate limiter and its queue
-depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and `Error::Unavailable` with
-exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry waits at least that long,
-and one past the cap returns at once. Next: `CollectionQuery`'s filters, then 202 polling; jitter waits on the
-live request interval.
+**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username, `own`, `subtype` and
+`excludesubtype` so far), `BggClient::collection` (no 202 polling yet), `Error::Unauthorized`, the rate limiter and
+its queue depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and `Error::Unavailable`
+with exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry waits at least that
+long, and one past the cap returns at once. Next: `CollectionQuery`'s other filters and `stats`, then 202
+polling; jitter waits on the live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
@@ -174,6 +174,9 @@ live request interval.
   as `own`, `subtype`, `excludesubtype` and `stats`, unset unless the caller asks. BGG's yes-or-no collection
   filters (`own`, `played`, `wishlist` and the rest) take a `CollectionFilter`: `Any` (left out, the default),
   `Only` (`1`) or `Excluded` (`0`). Other endpoints' `=1` options are plain on/off, so they stay `bool`.
+  `subtype` and `excludesubtype` take a `ThingType`, BGG's six request names (`boardgame`, `boardgameexpansion`
+  and so on), which `thing`'s `type` option takes too. `ThingKind` stays the response's kind, with `Other` for
+  kinds it doesn't model, which a request can't send.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by

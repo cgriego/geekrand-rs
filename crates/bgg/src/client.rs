@@ -196,6 +196,8 @@ impl BggClient {
 pub struct CollectionQuery {
     username: String,
     own: CollectionFilter,
+    subtype: Option<ThingType>,
+    excluded_subtype: Option<ThingType>,
 }
 
 impl CollectionQuery {
@@ -213,7 +215,24 @@ impl CollectionQuery {
         Ok(Self {
             username: username.to_owned(),
             own: CollectionFilter::Any,
+            subtype: None,
+            excluded_subtype: None,
         })
+    }
+
+    /// Which type of thing to list (BGG's `subtype`). BGG lists board games by default, and counts
+    /// expansions among them; leave those out with [`exclude_subtype`](Self::exclude_subtype).
+    #[must_use]
+    pub const fn subtype(mut self, subtype: ThingType) -> Self {
+        self.subtype = Some(subtype);
+        self
+    }
+
+    /// Which type of thing to leave out (BGG's `excludesubtype`). Nothing by default.
+    #[must_use]
+    pub const fn exclude_subtype(mut self, subtype: ThingType) -> Self {
+        self.excluded_subtype = Some(subtype);
+        self
     }
 
     /// Whether to keep only the games the user owns, or only those they don't (BGG's `own`).
@@ -226,10 +245,20 @@ impl CollectionQuery {
 
     /// The query string's name-value pairs.
     fn pairs(&self) -> Vec<(&'static str, String)> {
+        let options = [
+            self.own.value().map(|value| ("own", value)),
+            self.subtype.map(|subtype| ("subtype", subtype.as_str())),
+            self.excluded_subtype
+                .map(|subtype| ("excludesubtype", subtype.as_str())),
+        ];
+
         let mut pairs = vec![("username", self.username.clone())];
-        if let Some(value) = self.own.value() {
-            pairs.push(("own", value.to_owned()));
-        }
+        pairs.extend(
+            options
+                .into_iter()
+                .flatten()
+                .map(|(name, value)| (name, value.to_owned())),
+        );
         pairs
     }
 }
@@ -253,6 +282,33 @@ impl CollectionFilter {
             Self::Any => None,
             Self::Only => Some("1"),
             Self::Excluded => Some("0"),
+        }
+    }
+}
+
+/// A type of thing to ask BGG for, by the name it uses in requests. To tell what kind a thing in a response
+/// is, see [`Thing::kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThingType {
+    BoardGame,
+    BoardGameExpansion,
+    BoardGameAccessory,
+    RpgItem,
+    /// An issue of a role-playing game periodical.
+    RpgIssue,
+    VideoGame,
+}
+
+impl ThingType {
+    /// BGG's name for it in a request.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::BoardGame => "boardgame",
+            Self::BoardGameExpansion => "boardgameexpansion",
+            Self::BoardGameAccessory => "boardgameaccessory",
+            Self::RpgItem => "rpgitem",
+            Self::RpgIssue => "rpgissue",
+            Self::VideoGame => "videogame",
         }
     }
 }
@@ -422,6 +478,46 @@ mod tests {
         assert_eq!(
             own_pairs(CollectionFilter::Excluded),
             [("username", "cgriego".to_owned()), ("own", "0".to_owned())]
+        );
+    }
+
+    #[test]
+    fn collection_query_sends_subtypes_by_bgg_s_names() {
+        let query = CollectionQuery::new("cgriego")
+            .unwrap()
+            .subtype(ThingType::BoardGame)
+            .exclude_subtype(ThingType::BoardGameExpansion);
+
+        assert_eq!(
+            query.pairs(),
+            [
+                ("username", "cgriego".to_owned()),
+                ("subtype", "boardgame".to_owned()),
+                ("excludesubtype", "boardgameexpansion".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn thing_types_have_bgg_s_names() {
+        assert_eq!(
+            [
+                ThingType::BoardGame,
+                ThingType::BoardGameExpansion,
+                ThingType::BoardGameAccessory,
+                ThingType::RpgItem,
+                ThingType::RpgIssue,
+                ThingType::VideoGame,
+            ]
+            .map(ThingType::as_str),
+            [
+                "boardgame",
+                "boardgameexpansion",
+                "boardgameaccessory",
+                "rpgitem",
+                "rpgissue",
+                "videogame",
+            ]
         );
     }
 

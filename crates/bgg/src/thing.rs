@@ -41,7 +41,8 @@ pub struct Statistics {
     pub rank: Option<NonZeroU32>,
 }
 
-/// What kind of thing an id refers to.
+/// What kind of thing an id refers to, as read from a response. To ask for a kind in a request, use
+/// [`ThingType`](crate::ThingType).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ThingKind {
