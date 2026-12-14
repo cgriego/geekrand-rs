@@ -45,21 +45,21 @@ impl RetryPolicy {
     }
 }
 
-/// Whether BGG may answer differently if asked again later: a timeout, or a sign BGG is busy.
+/// Whether BGG may answer differently if asked again later: a timeout, or BGG unavailable for now.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    matches!(error, Error::Timeout { .. } | Error::Busy { .. })
+    matches!(error, Error::Timeout { .. } | Error::Unavailable { .. })
 }
 
 /// How long BGG asked the client to wait before asking again, if it said.
 pub(crate) fn requested_delay(error: &Error) -> Option<Duration> {
     match error {
-        Error::Busy { retry_after, .. } => *retry_after,
+        Error::Unavailable { retry_after, .. } => *retry_after,
         _ => None,
     }
 }
 
 /// Whether `status` is one BGG answers with when it's throttling requests.
-pub(crate) fn is_busy(status: StatusCode) -> bool {
+pub(crate) fn is_unavailable(status: StatusCode) -> bool {
     matches!(
         status,
         StatusCode::TOO_MANY_REQUESTS

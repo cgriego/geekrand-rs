@@ -95,8 +95,8 @@ impl BggClient {
     ///
     /// # Errors
     ///
-    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Busy`] if BGG is still busy
-    /// after the last attempt, [`Error::Timeout`] if the last attempt takes longer than
+    /// [`Error::Unauthorized`] if BGG rejects the application token, [`Error::Unavailable`] if BGG is still
+    /// unavailable after the last attempt, [`Error::Timeout`] if the last attempt takes longer than
     /// [`ATTEMPT_TIMEOUT`](Self::ATTEMPT_TIMEOUT), [`Error::Http`] if the request fails or BGG answers with
     /// another error status, and the errors of [`Thing::list_from_xml`] for the response.
     pub async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error> {
@@ -157,7 +157,7 @@ impl BggClient {
                     .filter(|message| !message.is_empty());
                 Err(Error::Unauthorized { message, source })
             }
-            Err(source) if retry::is_busy(response.status()) => Err(Error::Busy {
+            Err(source) if retry::is_unavailable(response.status()) => Err(Error::Unavailable {
                 status: response.status(),
                 retry_after: retry::retry_after(response.headers()),
                 source,
@@ -482,7 +482,7 @@ mod tests {
         assert!(
             matches!(
                 &result,
-                Err(Error::Busy { status: StatusCode::SERVICE_UNAVAILABLE, retry_after: None, source })
+                Err(Error::Unavailable { status: StatusCode::SERVICE_UNAVAILABLE, retry_after: None, source })
                     if source.status() == Some(StatusCode::SERVICE_UNAVAILABLE)
             ),
             "{result:?}"
@@ -509,10 +509,10 @@ mod tests {
 
         assert_eq!(
             error.to_string(),
-            "BGG is too busy to answer: 429 Too Many Requests"
+            "BGG is unavailable for now: 429 Too Many Requests"
         );
         assert!(
-            matches!(error, Error::Busy { retry_after: Some(after), .. } if after == Duration::from_secs(120)),
+            matches!(error, Error::Unavailable { retry_after: Some(after), .. } if after == Duration::from_secs(120)),
             "{error:?}"
         );
     }

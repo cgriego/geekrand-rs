@@ -52,8 +52,8 @@ pub enum Error {
     /// BGG answered 429 Too Many Requests, 500 Internal Server Error or 503 Service Unavailable, as it does
     /// when it's throttling requests, on every attempt the client made. `retry_after` is how long BGG asked
     /// the client to wait, when its `Retry-After` header gave a number of seconds.
-    #[error("BGG is too busy to answer: {status}")]
-    Busy {
+    #[error("BGG is unavailable for now: {status}")]
+    Unavailable {
         status: StatusCode,
         retry_after: Option<Duration>,
         #[source]
