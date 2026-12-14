@@ -113,7 +113,9 @@ impl BggClient {
             let result = self.attempt(endpoint, query).await;
             if let Err(error) = &result
                 && retry::is_retryable(error)
-                && let Some(delay) = self.retry_policy.delay_after(attempt)
+                && let Some(delay) = self
+                    .retry_policy
+                    .delay_after(attempt, retry::requested_delay(error))
             {
                 time::sleep(delay).await;
                 attempt += 1;
@@ -529,6 +531,32 @@ mod tests {
         let result = client.thing(&query(&[37111])).await;
 
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
+    async fn a_retry_waits_at_least_the_retry_after() {
+        // Real time, and a whole second: Retry-After counts in seconds.
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(503).insert_header("Retry-After", "1"))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.retry_policy = RetryPolicy::new(Duration::ZERO, Duration::from_secs(2), 2);
+        let start = std::time::Instant::now();
+
+        client.thing(&query(&[37111])).await.unwrap();
+
+        assert!(
+            start.elapsed() >= Duration::from_secs(1),
+            "{:?}",
+            start.elapsed()
+        );
     }
 
     #[tokio::test]

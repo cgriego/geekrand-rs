@@ -26,13 +26,19 @@ impl RetryPolicy {
     }
 
     /// How long to wait before retrying after attempt number `attempt`, counting from 1, or `None` if that
-    /// was the last attempt.
-    pub(crate) fn delay_after(&self, attempt: u32) -> Option<Duration> {
+    /// was the last attempt. BGG's `requested` delay, if any, is the least the wait can be.
+    pub(crate) fn delay_after(
+        &self,
+        attempt: u32,
+        requested: Option<Duration>,
+    ) -> Option<Duration> {
         (attempt < self.max_attempts).then(|| {
             let doublings = 2_u32.saturating_pow(attempt.saturating_sub(1));
-            self.first_delay
+            let backoff = self
+                .first_delay
                 .saturating_mul(doublings)
-                .min(self.max_delay)
+                .min(self.max_delay);
+            requested.map_or(backoff, |requested| requested.max(backoff))
         })
     }
 }
@@ -40,6 +46,14 @@ impl RetryPolicy {
 /// Whether BGG may answer differently if asked again later: a timeout, or a sign BGG is busy.
 pub(crate) fn is_retryable(error: &Error) -> bool {
     matches!(error, Error::Timeout { .. } | Error::Busy { .. })
+}
+
+/// How long BGG asked the client to wait before asking again, if it said.
+pub(crate) fn requested_delay(error: &Error) -> Option<Duration> {
+    match error {
+        Error::Busy { retry_after, .. } => *retry_after,
+        _ => None,
+    }
 }
 
 /// Whether `status` is one BGG answers with when it's throttling requests.
@@ -73,6 +87,20 @@ mod tests {
     }
 
     #[test]
+    fn a_requested_delay_longer_than_the_backoff_is_waited_instead() {
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
+
+        assert_eq!(policy.delay_after(1, Some(30 * SECOND)), Some(30 * SECOND));
+    }
+
+    #[test]
+    fn a_requested_delay_shorter_than_the_backoff_changes_nothing() {
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
+
+        assert_eq!(policy.delay_after(3, Some(SECOND)), Some(4 * SECOND));
+    }
+
+    #[test]
     fn retry_after_in_seconds_is_read() {
         assert_eq!(retry_after(&retry_after_header(b"120")), Some(120 * SECOND));
     }
@@ -102,7 +130,7 @@ mod tests {
         let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
 
         assert_eq!(
-            [1, 2, 3, 4].map(|attempt| policy.delay_after(attempt)),
+            [1, 2, 3, 4].map(|attempt| policy.delay_after(attempt, None)),
             [
                 Some(SECOND),
                 Some(2 * SECOND),
@@ -116,22 +144,22 @@ mod tests {
     fn delays_stop_growing_at_the_max() {
         let policy = RetryPolicy::new(SECOND, 5 * SECOND, 10);
 
-        assert_eq!(policy.delay_after(3), Some(4 * SECOND));
-        assert_eq!(policy.delay_after(4), Some(5 * SECOND));
+        assert_eq!(policy.delay_after(3, None), Some(4 * SECOND));
+        assert_eq!(policy.delay_after(4, None), Some(5 * SECOND));
     }
 
     #[test]
     fn delays_far_past_the_max_stay_at_the_max() {
         let policy = RetryPolicy::new(SECOND, 5 * SECOND, u32::MAX);
 
-        assert_eq!(policy.delay_after(u32::MAX - 1), Some(5 * SECOND));
+        assert_eq!(policy.delay_after(u32::MAX - 1, None), Some(5 * SECOND));
     }
 
     #[test]
     fn there_is_no_retry_after_the_last_attempt() {
         let policy = RetryPolicy::new(SECOND, 60 * SECOND, 3);
 
-        assert_eq!(policy.delay_after(2), Some(2 * SECOND));
-        assert_eq!(policy.delay_after(3), None);
+        assert_eq!(policy.delay_after(2, None), Some(2 * SECOND));
+        assert_eq!(policy.delay_after(3, None), None);
     }
 }

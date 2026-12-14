@@ -159,8 +159,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 **Status:** in progress. `ThingQuery`, `BggClient::thing`, `Error::Unauthorized`, the rate limiter and its queue
 depth, the per-attempt timeout with `Error::Timeout`, and retries of 429, 500, 503 and timeouts with exponential
-backoff are done. `Error::Busy` keeps BGG's `Retry-After`. Next: wait at least the `Retry-After` before retrying,
-then 202 polling; jitter waits on the live request interval.
+backoff are done. `Error::Busy` keeps BGG's `Retry-After`, and a retry waits at least that long. Next: a
+`Retry-After` past the cap returns at once, then 202 polling; jitter waits on the live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
