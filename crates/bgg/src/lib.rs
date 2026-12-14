@@ -14,9 +14,9 @@ mod thing;
 mod xml;
 
 pub use application_token::ApplicationToken;
-pub use client::{BggClient, CollectionFilter, CollectionQuery, ThingQuery, ThingType};
+pub use client::{BggClient, CollectionFilter, CollectionQuery, ThingQuery};
 pub use collection::{Collection, CollectionItem};
 pub use error::Error;
 pub use id::ThingId;
 pub use name::Name;
-pub use thing::{Link, LinkTarget, Statistics, Thing, ThingKind};
+pub use thing::{Link, LinkTarget, Statistics, Thing, ThingKind, ThingType};

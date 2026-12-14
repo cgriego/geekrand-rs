@@ -41,8 +41,35 @@ pub struct Statistics {
     pub rank: Option<NonZeroU32>,
 }
 
+/// A type of thing to ask BGG for, by the name it uses in requests. To tell what kind a thing in a response
+/// is, see [`Thing::kind`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThingType {
+    BoardGame,
+    BoardGameExpansion,
+    BoardGameAccessory,
+    RpgItem,
+    /// An issue of a role-playing game periodical.
+    RpgIssue,
+    VideoGame,
+}
+
+impl ThingType {
+    /// BGG's name for it in a request.
+    pub(crate) const fn as_str(self) -> &'static str {
+        match self {
+            Self::BoardGame => "boardgame",
+            Self::BoardGameExpansion => "boardgameexpansion",
+            Self::BoardGameAccessory => "boardgameaccessory",
+            Self::RpgItem => "rpgitem",
+            Self::RpgIssue => "rpgissue",
+            Self::VideoGame => "videogame",
+        }
+    }
+}
+
 /// What kind of thing an id refers to, as read from a response. To ask for a kind in a request, use
-/// [`ThingType`](crate::ThingType).
+/// [`ThingType`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ThingKind {
@@ -607,5 +634,28 @@ mod tests {
             Thing::list_from_xml(r#"<items><item type="boardgame"/></items>"#),
             Err(Error::Parse(_))
         ));
+    }
+
+    #[test]
+    fn thing_types_have_bgg_s_names() {
+        assert_eq!(
+            [
+                ThingType::BoardGame,
+                ThingType::BoardGameExpansion,
+                ThingType::BoardGameAccessory,
+                ThingType::RpgItem,
+                ThingType::RpgIssue,
+                ThingType::VideoGame,
+            ]
+            .map(ThingType::as_str),
+            [
+                "boardgame",
+                "boardgameexpansion",
+                "boardgameaccessory",
+                "rpgitem",
+                "rpgissue",
+                "videogame",
+            ]
+        );
     }
 }

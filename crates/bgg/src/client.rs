@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::rate_limit::RateLimiter;
 use crate::retry::{self, RetryPolicy};
-use crate::{ApplicationToken, Collection, Error, Thing, ThingId};
+use crate::{ApplicationToken, Collection, Error, Thing, ThingId, ThingType};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`], starting each at least
 /// [`REQUEST_INTERVAL`](Self::REQUEST_INTERVAL) after the one before.
@@ -286,33 +286,6 @@ impl CollectionFilter {
     }
 }
 
-/// A type of thing to ask BGG for, by the name it uses in requests. To tell what kind a thing in a response
-/// is, see [`Thing::kind`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ThingType {
-    BoardGame,
-    BoardGameExpansion,
-    BoardGameAccessory,
-    RpgItem,
-    /// An issue of a role-playing game periodical.
-    RpgIssue,
-    VideoGame,
-}
-
-impl ThingType {
-    /// BGG's name for it in a request.
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::BoardGame => "boardgame",
-            Self::BoardGameExpansion => "boardgameexpansion",
-            Self::BoardGameAccessory => "boardgameaccessory",
-            Self::RpgItem => "rpgitem",
-            Self::RpgIssue => "rpgissue",
-            Self::VideoGame => "videogame",
-        }
-    }
-}
-
 /// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) distinct things, and what to include with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThingQuery {
@@ -494,29 +467,6 @@ mod tests {
                 ("username", "cgriego".to_owned()),
                 ("subtype", "boardgame".to_owned()),
                 ("excludesubtype", "boardgameexpansion".to_owned()),
-            ]
-        );
-    }
-
-    #[test]
-    fn thing_types_have_bgg_s_names() {
-        assert_eq!(
-            [
-                ThingType::BoardGame,
-                ThingType::BoardGameExpansion,
-                ThingType::BoardGameAccessory,
-                ThingType::RpgItem,
-                ThingType::RpgIssue,
-                ThingType::VideoGame,
-            ]
-            .map(ThingType::as_str),
-            [
-                "boardgame",
-                "boardgameexpansion",
-                "boardgameaccessory",
-                "rpgitem",
-                "rpgissue",
-                "videogame",
             ]
         );
     }
