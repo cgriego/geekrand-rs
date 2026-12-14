@@ -157,12 +157,13 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username, `own`, `subtype`,
-`excludesubtype` and `stats` so far), `BggClient::collection` (no 202 polling yet), `Error::Unauthorized`, the rate
-limiter and its queue depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and
+**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username, the yes-or-no filters,
+`subtype`, `excludesubtype` and `stats` so far), `BggClient::collection` (no 202 polling yet), `Error::Unauthorized`,
+the rate limiter and its queue depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and
 `Error::Unavailable` with exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry
-waits at least that long, and one past the cap returns at once. Next: `CollectionQuery`'s other filters, then 202
-polling; jitter waits on the live request interval.
+waits at least that long, and one past the cap returns at once. Next: `CollectionQuery`'s other options
+(`wishlistpriority`, the rating and play-count ranges, `modifiedsince` and the rest), then 202 polling; jitter waits
+on the live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs

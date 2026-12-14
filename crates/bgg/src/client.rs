@@ -196,6 +196,18 @@ impl BggClient {
 pub struct CollectionQuery {
     username: String,
     own: CollectionFilter,
+    rated: CollectionFilter,
+    played: CollectionFilter,
+    comment: CollectionFilter,
+    trade: CollectionFilter,
+    want: CollectionFilter,
+    wishlist: CollectionFilter,
+    preordered: CollectionFilter,
+    want_to_play: CollectionFilter,
+    want_to_buy: CollectionFilter,
+    previously_owned: CollectionFilter,
+    has_parts: CollectionFilter,
+    want_parts: CollectionFilter,
     subtype: Option<ThingType>,
     excluded_subtype: Option<ThingType>,
     stats: bool,
@@ -216,6 +228,18 @@ impl CollectionQuery {
         Ok(Self {
             username: username.to_owned(),
             own: CollectionFilter::Any,
+            rated: CollectionFilter::Any,
+            played: CollectionFilter::Any,
+            comment: CollectionFilter::Any,
+            trade: CollectionFilter::Any,
+            want: CollectionFilter::Any,
+            wishlist: CollectionFilter::Any,
+            preordered: CollectionFilter::Any,
+            want_to_play: CollectionFilter::Any,
+            want_to_buy: CollectionFilter::Any,
+            previously_owned: CollectionFilter::Any,
+            has_parts: CollectionFilter::Any,
+            want_parts: CollectionFilter::Any,
             subtype: None,
             excluded_subtype: None,
             stats: false,
@@ -245,6 +269,102 @@ impl CollectionQuery {
         self
     }
 
+    /// Whether to keep only the items the user has rated, or only the others (BGG's `rated`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn rated(mut self, rated: CollectionFilter) -> Self {
+        self.rated = rated;
+        self
+    }
+
+    /// Whether to keep only the items the user has played, or only the others (BGG's `played`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn played(mut self, played: CollectionFilter) -> Self {
+        self.played = played;
+        self
+    }
+
+    /// Whether to keep only the items the user has commented on, or only the others (BGG's `comment`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn comment(mut self, comment: CollectionFilter) -> Self {
+        self.comment = comment;
+        self
+    }
+
+    /// Whether to keep only the items the user has for trade, or only the others (BGG's `trade`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn trade(mut self, trade: CollectionFilter) -> Self {
+        self.trade = trade;
+        self
+    }
+
+    /// Whether to keep only the items the user wants in trade, or only the others (BGG's `want`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn want(mut self, want: CollectionFilter) -> Self {
+        self.want = want;
+        self
+    }
+
+    /// Whether to keep only the items that are on the user's wishlist, or only the others (BGG's `wishlist`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn wishlist(mut self, wishlist: CollectionFilter) -> Self {
+        self.wishlist = wishlist;
+        self
+    }
+
+    /// Whether to keep only the items the user has preordered, or only the others (BGG's `preordered`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn preordered(mut self, preordered: CollectionFilter) -> Self {
+        self.preordered = preordered;
+        self
+    }
+
+    /// Whether to keep only the items the user wants to play, or only the others (BGG's `wanttoplay`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn want_to_play(mut self, want_to_play: CollectionFilter) -> Self {
+        self.want_to_play = want_to_play;
+        self
+    }
+
+    /// Whether to keep only the items the user wants to buy, or only the others (BGG's `wanttobuy`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn want_to_buy(mut self, want_to_buy: CollectionFilter) -> Self {
+        self.want_to_buy = want_to_buy;
+        self
+    }
+
+    /// Whether to keep only the items the user used to own, or only the others (BGG's `prevowned`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn previously_owned(mut self, previously_owned: CollectionFilter) -> Self {
+        self.previously_owned = previously_owned;
+        self
+    }
+
+    /// Whether to keep only the items the user has spare parts for, or only the others (BGG's `hasparts`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn has_parts(mut self, has_parts: CollectionFilter) -> Self {
+        self.has_parts = has_parts;
+        self
+    }
+
+    /// Whether to keep only the items the user wants parts for, or only the others (BGG's `wantparts`).
+    /// [`CollectionFilter::Any`] by default.
+    #[must_use]
+    pub const fn want_parts(mut self, want_parts: CollectionFilter) -> Self {
+        self.want_parts = want_parts;
+        self
+    }
+
     /// Whether to include each item's ratings and ranks (BGG's `stats=1`). Off by default.
     #[must_use]
     pub const fn stats(mut self, stats: bool) -> Self {
@@ -254,8 +374,26 @@ impl CollectionQuery {
 
     /// The query string's name-value pairs.
     fn pairs(&self) -> Vec<(&'static str, String)> {
+        let filters = [
+            ("own", self.own),
+            ("rated", self.rated),
+            ("played", self.played),
+            ("comment", self.comment),
+            ("trade", self.trade),
+            ("want", self.want),
+            ("wishlist", self.wishlist),
+            ("preordered", self.preordered),
+            ("wanttoplay", self.want_to_play),
+            ("wanttobuy", self.want_to_buy),
+            ("prevowned", self.previously_owned),
+            ("hasparts", self.has_parts),
+            ("wantparts", self.want_parts),
+        ];
+        let filters = filters
+            .into_iter()
+            .filter_map(|(name, filter)| filter.value().map(|value| (name, value)));
+
         let options = [
-            self.own.value().map(|value| ("own", value)),
             self.subtype
                 .as_ref()
                 .map(|subtype| ("subtype", subtype.as_str())),
@@ -267,9 +405,8 @@ impl CollectionQuery {
 
         let mut pairs = vec![("username", self.username.clone())];
         pairs.extend(
-            options
-                .into_iter()
-                .flatten()
+            filters
+                .chain(options.into_iter().flatten())
                 .map(|(name, value)| (name, value.to_owned())),
         );
         pairs
@@ -465,6 +602,41 @@ mod tests {
             own_pairs(CollectionFilter::Excluded),
             [("username", "cgriego".to_owned()), ("own", "0".to_owned())]
         );
+    }
+
+    /// A `CollectionQuery` builder that sets one yes-or-no filter.
+    type FilterBuilder = fn(CollectionQuery, CollectionFilter) -> CollectionQuery;
+
+    #[test]
+    fn collection_query_sends_each_yes_or_no_filter_by_bgg_s_name() {
+        let filters: [(FilterBuilder, &str); 13] = [
+            (CollectionQuery::own, "own"),
+            (CollectionQuery::rated, "rated"),
+            (CollectionQuery::played, "played"),
+            (CollectionQuery::comment, "comment"),
+            (CollectionQuery::trade, "trade"),
+            (CollectionQuery::want, "want"),
+            (CollectionQuery::wishlist, "wishlist"),
+            (CollectionQuery::preordered, "preordered"),
+            (CollectionQuery::want_to_play, "wanttoplay"),
+            (CollectionQuery::want_to_buy, "wanttobuy"),
+            (CollectionQuery::previously_owned, "prevowned"),
+            (CollectionQuery::has_parts, "hasparts"),
+            (CollectionQuery::want_parts, "wantparts"),
+        ];
+
+        for (filter, name) in filters {
+            let query = filter(
+                CollectionQuery::new("cgriego").unwrap(),
+                CollectionFilter::Only,
+            );
+
+            assert_eq!(
+                query.pairs(),
+                [("username", "cgriego".to_owned()), (name, "1".to_owned())],
+                "{name}"
+            );
+        }
     }
 
     #[test]
