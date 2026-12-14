@@ -158,8 +158,8 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
 **Status:** in progress. `ThingQuery`, `BggClient::thing`, `Error::Unauthorized`, the rate limiter and its queue
-depth, the per-attempt timeout with `Error::Timeout`, and retries of 429, 500 and 503 with exponential backoff are
-done. Next: retry timeouts, add jitter, honor `Retry-After`, then 202 polling.
+depth, the per-attempt timeout with `Error::Timeout`, and retries of 429, 500, 503 and timeouts with exponential
+backoff are done. Next: honor `Retry-After`, then 202 polling; jitter waits on the live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
@@ -177,11 +177,13 @@ done. Next: retry timeouts, add jitter, honor `Retry-After`, then 202 polling.
 - **202 polling:** "queued" isn't an error. Polls go through their own shared limiter, with an interval shorter
   than `REQUEST_INTERVAL` (BGG gives no figure; tune it against the live API), steady, with no growth or jitter.
   After a maximum total wait, `Error::StillQueued`.
-- **Retries:** on 429, 500, 503 and timed-out attempts, back off exponentially with a cap and jitter, up to a
-  maximum number of attempts: `BggClient::MAX_ATTEMPTS` (4), waiting `FIRST_RETRY_DELAY` (5 seconds) before the
+- **Retries:** on 429, 500, 503 and timed-out attempts, back off exponentially with a cap, up to a maximum number
+  of attempts: `BggClient::MAX_ATTEMPTS` (4), waiting `FIRST_RETRY_DELAY` (5 seconds) before the
   first retry and doubling up to `MAX_RETRY_DELAY` (60 seconds). `RetryPolicy::delay_after` returns `None` after the
   last attempt, so there's no retry without a delay. Each retry then waits its turn at the rate limiter; the
-  backoff itself sleeps outside the queue. After the last attempt the caller gets that attempt's error. A
+  backoff itself sleeps outside the queue. After the last attempt the caller gets that attempt's error. No jitter
+  yet: the rate limiter already spaces every attempt, so retries can't reach BGG together. Add it if the live
+  request interval turns out much shorter than 5 seconds, or requests come from more than one process. A
   `Retry-After` in seconds is a minimum wait; one longer than the cap returns `Error::Throttled` at once, never
   clamped to retry sooner than asked. BGG's docs mention neither 429 nor `Retry-After`; both are handled as
   standard HTTP.

@@ -478,6 +478,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_timed_out_attempt_is_retried() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(1)))
+            .up_to_n_times(1)
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(THING_2013))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let mut client = client(&server);
+        client.attempt_timeout = Duration::from_millis(50);
+
+        let result = client.thing(&query(&[37111])).await;
+
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[tokio::test]
     async fn retries_wait_out_the_backoff() {
         // Real time, as in requests_start_a_request_interval_apart.
         let server = MockServer::start().await;
@@ -524,6 +546,7 @@ mod tests {
                     .set_body_string(THING_2013)
                     .set_delay(Duration::from_secs(1)),
             )
+            .expect(u64::from(TEST_ATTEMPTS))
             .mount(&server)
             .await;
         let mut client = client(&server);
@@ -551,6 +574,8 @@ mod tests {
         });
         let mut client = BggClient::with_base_url("abc123".parse().unwrap(), base_url);
         client.attempt_timeout = Duration::from_millis(50);
+        // The bare server answers one connection, so no retries.
+        client.retry_policy = RetryPolicy::new(Duration::ZERO, Duration::ZERO, 1);
 
         // Bounded here too, so a client with no timeout fails the test instead of hanging it.
         let result = time::timeout(Duration::from_secs(5), client.thing(&query(&[37111]))).await;

@@ -36,17 +36,20 @@ impl RetryPolicy {
     }
 }
 
-/// Whether BGG may answer differently if asked again later.
+/// Whether BGG may answer differently if asked again later: a timeout, or a status that says BGG is busy.
 pub(crate) fn is_retryable(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::Http(source) if source.status().is_some_and(|status| matches!(
-            status,
-            StatusCode::TOO_MANY_REQUESTS
-                | StatusCode::INTERNAL_SERVER_ERROR
-                | StatusCode::SERVICE_UNAVAILABLE
-        ))
-    )
+    match error {
+        Error::Timeout { .. } => true,
+        Error::Http(source) => source.status().is_some_and(|status| {
+            matches!(
+                status,
+                StatusCode::TOO_MANY_REQUESTS
+                    | StatusCode::INTERNAL_SERVER_ERROR
+                    | StatusCode::SERVICE_UNAVAILABLE
+            )
+        }),
+        _ => false,
+    }
 }
 
 #[cfg(test)]
