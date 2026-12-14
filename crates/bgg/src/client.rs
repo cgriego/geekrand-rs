@@ -36,7 +36,7 @@ impl BggClient {
     pub const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(30);
 
     /// The most times one call sends its request: the first attempt and up to 3 retries. A request is retried
-    /// when BGG answers 429 Too Many Requests, 500 Internal Server Error or 503 Service Unavailable.
+    /// when it times out or BGG is [unavailable for now](Error::Unavailable).
     pub const MAX_ATTEMPTS: u32 = 4;
 
     /// The wait before the first retry. Each later wait doubles, up to [`MAX_RETRY_DELAY`](Self::MAX_RETRY_DELAY).
@@ -157,12 +157,19 @@ impl BggClient {
                     .filter(|message| !message.is_empty());
                 Err(Error::Unauthorized { message, source })
             }
-            Err(source) if retry::is_unavailable(response.status()) => Err(Error::Unavailable {
-                status: response.status(),
-                retry_after: retry::retry_after(response.headers()),
-                source,
-            }),
-            Err(source) => Err(Error::Http(source)),
+            Err(source) => {
+                let status = response.status();
+                let retry_after = retry::retry_after(response.headers());
+                if retry::is_unavailable(status, retry_after) {
+                    Err(Error::Unavailable {
+                        status,
+                        retry_after,
+                        source,
+                    })
+                } else {
+                    Err(Error::Http(source))
+                }
+            }
         }
     }
 
@@ -425,6 +432,7 @@ mod tests {
             StatusCode::BAD_REQUEST,
             StatusCode::FORBIDDEN,
             StatusCode::NOT_FOUND,
+            StatusCode::INTERNAL_SERVER_ERROR,
         ] {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
@@ -443,15 +451,19 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_429_500_or_503_is_retried_until_it_succeeds() {
-        for status in [
-            StatusCode::TOO_MANY_REQUESTS,
-            StatusCode::INTERNAL_SERVER_ERROR,
-            StatusCode::SERVICE_UNAVAILABLE,
+    async fn a_429_a_503_or_a_500_with_retry_after_is_retried_until_it_succeeds() {
+        for (status, retry_after) in [
+            (StatusCode::TOO_MANY_REQUESTS, None),
+            (StatusCode::SERVICE_UNAVAILABLE, None),
+            (StatusCode::INTERNAL_SERVER_ERROR, Some("0")),
         ] {
+            let mut response = ResponseTemplate::new(status);
+            if let Some(seconds) = retry_after {
+                response = response.insert_header("Retry-After", seconds);
+            }
             let server = MockServer::start().await;
             Mock::given(method("GET"))
-                .respond_with(ResponseTemplate::new(status))
+                .respond_with(response)
                 .up_to_n_times(1)
                 .expect(1)
                 .mount(&server)

@@ -49,9 +49,10 @@ pub enum Error {
         source: reqwest::Error,
     },
 
-    /// BGG answered 429 Too Many Requests, 500 Internal Server Error or 503 Service Unavailable, as it does
-    /// when it's throttling requests, on every attempt the client made. `retry_after` is how long BGG asked
-    /// the client to wait, when its `Retry-After` header gave a number of seconds.
+    /// BGG can't serve the request now but may later: it answered 429 Too Many Requests, 503 Service
+    /// Unavailable, or 500 Internal Server Error with a `Retry-After`. Either the client's attempts ran out or
+    /// BGG asked for a wait longer than the client retries after. `retry_after` is how long BGG asked the
+    /// client to wait, when its `Retry-After` header gave a number of seconds.
     #[error("BGG is unavailable for now: {status}")]
     Unavailable {
         status: StatusCode,
