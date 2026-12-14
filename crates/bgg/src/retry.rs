@@ -2,16 +2,20 @@
 
 use std::time::Duration;
 
-/// Exponential backoff: the delay before each retry doubles from `first_delay` up to `max_delay`, for at most
-/// `max_attempts` attempts in all.
+use reqwest::StatusCode;
+
+use crate::Error;
+
+/// How many attempts to make and how long to wait before each retry: the delay doubles from `first_delay` up to
+/// `max_delay`, for at most `max_attempts` attempts in all.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Backoff {
+pub(crate) struct RetryPolicy {
     first_delay: Duration,
     max_delay: Duration,
     max_attempts: u32,
 }
 
-impl Backoff {
+impl RetryPolicy {
     pub(crate) const fn new(first_delay: Duration, max_delay: Duration, max_attempts: u32) -> Self {
         Self {
             first_delay,
@@ -32,6 +36,19 @@ impl Backoff {
     }
 }
 
+/// Whether BGG may answer differently if asked again later.
+pub(crate) fn is_retryable(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Http(source) if source.status().is_some_and(|status| matches!(
+            status,
+            StatusCode::TOO_MANY_REQUESTS
+                | StatusCode::INTERNAL_SERVER_ERROR
+                | StatusCode::SERVICE_UNAVAILABLE
+        ))
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,10 +57,10 @@ mod tests {
 
     #[test]
     fn delays_double_from_the_first() {
-        let backoff = Backoff::new(SECOND, 60 * SECOND, 10);
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
 
         assert_eq!(
-            [1, 2, 3, 4].map(|attempt| backoff.delay_after(attempt)),
+            [1, 2, 3, 4].map(|attempt| policy.delay_after(attempt)),
             [
                 Some(SECOND),
                 Some(2 * SECOND),
@@ -55,24 +72,24 @@ mod tests {
 
     #[test]
     fn delays_stop_growing_at_the_max() {
-        let backoff = Backoff::new(SECOND, 5 * SECOND, 10);
+        let policy = RetryPolicy::new(SECOND, 5 * SECOND, 10);
 
-        assert_eq!(backoff.delay_after(3), Some(4 * SECOND));
-        assert_eq!(backoff.delay_after(4), Some(5 * SECOND));
+        assert_eq!(policy.delay_after(3), Some(4 * SECOND));
+        assert_eq!(policy.delay_after(4), Some(5 * SECOND));
     }
 
     #[test]
     fn delays_far_past_the_max_stay_at_the_max() {
-        let backoff = Backoff::new(SECOND, 5 * SECOND, u32::MAX);
+        let policy = RetryPolicy::new(SECOND, 5 * SECOND, u32::MAX);
 
-        assert_eq!(backoff.delay_after(u32::MAX - 1), Some(5 * SECOND));
+        assert_eq!(policy.delay_after(u32::MAX - 1), Some(5 * SECOND));
     }
 
     #[test]
     fn there_is_no_retry_after_the_last_attempt() {
-        let backoff = Backoff::new(SECOND, 60 * SECOND, 3);
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 3);
 
-        assert_eq!(backoff.delay_after(2), Some(2 * SECOND));
-        assert_eq!(backoff.delay_after(3), None);
+        assert_eq!(policy.delay_after(2), Some(2 * SECOND));
+        assert_eq!(policy.delay_after(3), None);
     }
 }

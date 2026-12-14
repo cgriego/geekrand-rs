@@ -9,7 +9,7 @@ use tokio::time;
 use url::Url;
 
 use crate::rate_limit::RateLimiter;
-use crate::retry::Backoff;
+use crate::retry::{self, RetryPolicy};
 use crate::{ApplicationToken, Error, Thing, ThingId};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`], starting each at least
@@ -21,7 +21,7 @@ pub struct BggClient {
     base_url: Url,
     rate_limiter: RateLimiter,
     attempt_timeout: Duration,
-    backoff: Backoff,
+    retry_policy: RetryPolicy,
 }
 
 impl BggClient {
@@ -70,7 +70,7 @@ impl BggClient {
             base_url,
             rate_limiter: RateLimiter::new(Self::REQUEST_INTERVAL),
             attempt_timeout: Self::ATTEMPT_TIMEOUT,
-            backoff: Backoff::new(
+            retry_policy: RetryPolicy::new(
                 Self::FIRST_RETRY_DELAY,
                 Self::MAX_RETRY_DELAY,
                 Self::MAX_ATTEMPTS,
@@ -111,8 +111,8 @@ impl BggClient {
         loop {
             let result = self.attempt(endpoint, query).await;
             if let Err(error) = &result
-                && is_retryable(error)
-                && let Some(delay) = self.backoff.delay_after(attempt)
+                && retry::is_retryable(error)
+                && let Some(delay) = self.retry_policy.delay_after(attempt)
             {
                 time::sleep(delay).await;
                 attempt += 1;
@@ -169,19 +169,6 @@ impl BggClient {
             Error::Http(source)
         }
     }
-}
-
-/// Whether BGG may answer differently if asked again later.
-fn is_retryable(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::Http(source) if source.status().is_some_and(|status| matches!(
-            status,
-            StatusCode::TOO_MANY_REQUESTS
-                | StatusCode::INTERNAL_SERVER_ERROR
-                | StatusCode::SERVICE_UNAVAILABLE
-        ))
-    )
 }
 
 /// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) distinct things, and what to include with them.
@@ -279,7 +266,7 @@ mod tests {
         let mut client =
             BggClient::with_base_url("abc123".parse().unwrap(), server.uri().parse().unwrap());
         client.rate_limiter = RateLimiter::new(Duration::ZERO);
-        client.backoff = Backoff::new(Duration::ZERO, Duration::ZERO, TEST_ATTEMPTS);
+        client.retry_policy = RetryPolicy::new(Duration::ZERO, Duration::ZERO, TEST_ATTEMPTS);
         client
     }
 
@@ -499,7 +486,8 @@ mod tests {
             .mount(&server)
             .await;
         let mut client = client(&server);
-        client.backoff = Backoff::new(Duration::from_millis(20), Duration::from_secs(1), 3);
+        client.retry_policy =
+            RetryPolicy::new(Duration::from_millis(20), Duration::from_secs(1), 3);
         let start = std::time::Instant::now();
 
         client.thing(&query(&[37111])).await.unwrap_err();

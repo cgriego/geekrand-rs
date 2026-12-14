@@ -161,9 +161,9 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 depth, the per-attempt timeout with `Error::Timeout`, and retries of 429, 500 and 503 with exponential backoff are
 done. Next: retry timeouts, add jitter, honor `Retry-After`, then 202 polling.
 
-- `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, backoff }`. `with_base_url` points
-  it at a test server; tests in the crate set timings through its private fields, so callers get no knobs that
-  make it less polite.
+- `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
+  points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
+  that make it less polite.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
   1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
@@ -179,7 +179,7 @@ done. Next: retry timeouts, add jitter, honor `Retry-After`, then 202 polling.
   After a maximum total wait, `Error::StillQueued`.
 - **Retries:** on 429, 500, 503 and timed-out attempts, back off exponentially with a cap and jitter, up to a
   maximum number of attempts: `BggClient::MAX_ATTEMPTS` (4), waiting `FIRST_RETRY_DELAY` (5 seconds) before the
-  first retry and doubling up to `MAX_RETRY_DELAY` (60 seconds). `Backoff::delay_after` returns `None` after the
+  first retry and doubling up to `MAX_RETRY_DELAY` (60 seconds). `RetryPolicy::delay_after` returns `None` after the
   last attempt, so there's no retry without a delay. Each retry then waits its turn at the rate limiter; the
   backoff itself sleeps outside the queue. After the last attempt the caller gets that attempt's error. A
   `Retry-After` in seconds is a minimum wait; one longer than the cap returns `Error::Throttled` at once, never
