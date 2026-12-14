@@ -208,6 +208,7 @@ pub struct CollectionQuery {
     previously_owned: CollectionFilter,
     has_parts: CollectionFilter,
     want_parts: CollectionFilter,
+    wishlist_priority: Option<WishlistPriority>,
     subtype: Option<ThingType>,
     excluded_subtype: Option<ThingType>,
     stats: bool,
@@ -240,6 +241,7 @@ impl CollectionQuery {
             previously_owned: CollectionFilter::Any,
             has_parts: CollectionFilter::Any,
             want_parts: CollectionFilter::Any,
+            wishlist_priority: None,
             subtype: None,
             excluded_subtype: None,
             stats: false,
@@ -365,6 +367,13 @@ impl CollectionQuery {
         self
     }
 
+    /// Keep only the wishlisted items at this priority (BGG's `wishlistpriority`). Any priority by default.
+    #[must_use]
+    pub const fn wishlist_priority(mut self, priority: WishlistPriority) -> Self {
+        self.wishlist_priority = Some(priority);
+        self
+    }
+
     /// Whether to include each item's ratings and ranks (BGG's `stats=1`). Off by default.
     #[must_use]
     pub const fn stats(mut self, stats: bool) -> Self {
@@ -394,6 +403,8 @@ impl CollectionQuery {
             .filter_map(|(name, filter)| filter.value().map(|value| (name, value)));
 
         let options = [
+            self.wishlist_priority
+                .map(|priority| ("wishlistpriority", priority.as_str())),
             self.subtype
                 .as_ref()
                 .map(|subtype| ("subtype", subtype.as_str())),
@@ -410,6 +421,34 @@ impl CollectionQuery {
                 .map(|(name, value)| (name, value.to_owned())),
         );
         pairs
+    }
+}
+
+/// A wishlist priority, by BGG's label for each of its numbers, 1 to 5.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WishlistPriority {
+    /// 1: "Must have".
+    MustHave,
+    /// 2: "Love to have".
+    LoveToHave,
+    /// 3: "Like to have".
+    LikeToHave,
+    /// 4: "Thinking about it".
+    ThinkingAboutIt,
+    /// 5: "Don't buy this".
+    DontBuyThis,
+}
+
+impl WishlistPriority {
+    /// BGG's number for it.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::MustHave => "1",
+            Self::LoveToHave => "2",
+            Self::LikeToHave => "3",
+            Self::ThinkingAboutIt => "4",
+            Self::DontBuyThis => "5",
+        }
     }
 }
 
@@ -635,6 +674,32 @@ mod tests {
                 query.pairs(),
                 [("username", "cgriego".to_owned()), (name, "1".to_owned())],
                 "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn collection_query_sends_wishlist_priorities_as_bgg_s_numbers() {
+        let priorities = [
+            (WishlistPriority::MustHave, "1"),
+            (WishlistPriority::LoveToHave, "2"),
+            (WishlistPriority::LikeToHave, "3"),
+            (WishlistPriority::ThinkingAboutIt, "4"),
+            (WishlistPriority::DontBuyThis, "5"),
+        ];
+
+        for (priority, number) in priorities {
+            let query = CollectionQuery::new("cgriego")
+                .unwrap()
+                .wishlist_priority(priority);
+
+            assert_eq!(
+                query.pairs(),
+                [
+                    ("username", "cgriego".to_owned()),
+                    ("wishlistpriority", number.to_owned()),
+                ],
+                "{priority:?}"
             );
         }
     }

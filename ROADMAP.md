@@ -158,12 +158,12 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
 **Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username, the yes-or-no filters,
-`subtype`, `excludesubtype` and `stats` so far), `BggClient::collection` (no 202 polling yet), `Error::Unauthorized`,
-the rate limiter and its queue depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and
-`Error::Unavailable` with exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry
-waits at least that long, and one past the cap returns at once. Next: `CollectionQuery`'s other options
-(`wishlistpriority`, the rating and play-count ranges, `modifiedsince` and the rest), then 202 polling; jitter waits
-on the live request interval.
+`wishlistpriority`, `subtype`, `excludesubtype` and `stats` so far), `BggClient::collection` (no 202 polling yet),
+`Error::Unauthorized`, the rate limiter and its queue depth, the per-attempt timeout with `Error::Timeout`, and
+retries of timeouts and `Error::Unavailable` with exponential backoff are done. `Error::Unavailable` keeps BGG's
+`Retry-After`; a retry waits at least that long, and one past the cap returns at once. Next: `CollectionQuery`'s
+other options (the rating and play-count ranges, `modifiedsince` and the rest), then 202 polling; jitter waits on
+the live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
@@ -175,6 +175,8 @@ on the live request interval.
   as `own`, `subtype`, `excludesubtype` and `stats`, unset unless the caller asks. BGG's yes-or-no collection
   filters (`own`, `played`, `wishlist` and the rest) take a `CollectionFilter`: `Any` (left out, the default),
   `Only` (`1`) or `Excluded` (`0`). Other endpoints' `=1` options are plain on/off, so they stay `bool`.
+  `wishlistpriority` takes a `WishlistPriority`, one variant per BGG label (`MustHave` is 1, `DontBuyThis` is 5), so
+  only 1 to 5 can be sent.
   `subtype` and `excludesubtype` take a `ThingType`, one variant per BGG name (`boardgame`, `boardgameexpansion`
   and so on), which `thing`'s `type` option takes too. Responses use it as well (`Thing::thing_type`): a name the
   crate doesn't know is kept as `ThingType::Unrecognized`. Parsing a name (`FromStr`) is the one way to build one:
