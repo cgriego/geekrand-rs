@@ -175,7 +175,11 @@ live request interval.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by
-  `tokio::time::timeout`, frees its slot for the next.
+  `tokio::time::timeout`, frees its slot for the next. The 5 seconds is a starting value from the community-edited
+  BGG XML API2 wiki page, which says a 5-second wait between requests seems to avoid throttling. BGG's official
+  "Using the XML API" page gives no figure: usage limits are still being decided and may depend on the license.
+  Once the application is approved, check its Usage page at boardgamegeek.com/applications and tune the interval
+  with the live test.
 - **Queue depth:** the limiter counts waiting callers, with a guard that a caller who gives up also releases.
   `BggClient::waiting_request_count` and `BggClient::estimated_wait` (time to the next slot, plus one interval per
   caller ahead) let a front end decide before it queues.
