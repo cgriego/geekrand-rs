@@ -217,7 +217,12 @@ polling; jitter waits on the live request interval.
 - **Tests:** `wiremock` scripts the server (202, 202, 200; 503 then 200; 401; `<errors>`), and
   `tokio::time::pause()` makes timing tests instant where they do no I/O. Tests that talk to a server use
   real time with short intervals: a paused clock jumps ahead to hyper's timers while waiting on the socket.
-  One live test against the real BGG API is `#[ignore]`.
+  One live test against the real BGG API is `#[ignore]`. It answers what the docs leave open:
+  - the request interval BGG tolerates (see **Rate limiting**);
+  - what BGG sends when it throttles: the status, and whether it sets `Retry-After`;
+  - whether BGG accepts a list of ids with the comma encoded as `%2C`, as reqwest's query encoding sends it;
+  - whether `/collection` takes a comma-separated list in `subtype` and `excludesubtype`. The wiki documents one
+    value for each, while `/thing`'s `type` takes a list; if it does, `CollectionQuery` takes lists too.
 
 ### Phase 4: `bgg-cli`
 
