@@ -490,16 +490,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_busy_answer_keeps_bgg_s_retry_after() {
+    async fn a_retry_after_past_the_cap_is_returned_at_once() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .respond_with(ResponseTemplate::new(429).insert_header("Retry-After", "120"))
+            .expect(1)
             .mount(&server)
             .await;
-        let mut client = client(&server);
-        client.retry_policy = RetryPolicy::new(Duration::ZERO, Duration::ZERO, 1);
 
-        let error = client.thing(&query(&[37111])).await.unwrap_err();
+        // Bounded, so a client that waits the 120 seconds fails the test instead of stalling it.
+        let error = time::timeout(
+            Duration::from_secs(5),
+            client(&server).thing(&query(&[37111])),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
 
         assert_eq!(
             error.to_string(),

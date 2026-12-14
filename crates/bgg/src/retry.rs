@@ -26,13 +26,15 @@ impl RetryPolicy {
     }
 
     /// How long to wait before retrying after attempt number `attempt`, counting from 1, or `None` if that
-    /// was the last attempt. BGG's `requested` delay, if any, is the least the wait can be.
+    /// was the last attempt. BGG's `requested` delay, if any, is the least the wait can be; past `max_delay`
+    /// there's no retry, rather than one sooner than BGG asked.
     pub(crate) fn delay_after(
         &self,
         attempt: u32,
         requested: Option<Duration>,
     ) -> Option<Duration> {
-        (attempt < self.max_attempts).then(|| {
+        let within_max = requested.is_none_or(|requested| requested <= self.max_delay);
+        (attempt < self.max_attempts && within_max).then(|| {
             let doublings = 2_u32.saturating_pow(attempt.saturating_sub(1));
             let backoff = self
                 .first_delay
@@ -98,6 +100,20 @@ mod tests {
         let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
 
         assert_eq!(policy.delay_after(3, Some(SECOND)), Some(4 * SECOND));
+    }
+
+    #[test]
+    fn a_requested_delay_of_the_max_is_waited() {
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
+
+        assert_eq!(policy.delay_after(1, Some(60 * SECOND)), Some(60 * SECOND));
+    }
+
+    #[test]
+    fn a_requested_delay_past_the_max_means_no_retry() {
+        let policy = RetryPolicy::new(SECOND, 60 * SECOND, 10);
+
+        assert_eq!(policy.delay_after(1, Some(61 * SECOND)), None);
     }
 
     #[test]
