@@ -16,6 +16,11 @@ idiomatic_version_file_enable_tools = ["rust"]
 # Tasks with `sources` skip when those files' contents haven't changed since the task last passed.
 task.source_freshness_hash_contents = true
 
+[env]
+# Where the BGG application token file lives locally (gitignored). Unset, the code reads Render's
+# /etc/secrets/bgg_application_token.
+BGG_APPLICATION_TOKEN_FILE = "{{config_root}}/.secrets/bgg_application_token"
+
 [tools]
 # Rust
 cargo-deny = "0.22.3"

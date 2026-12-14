@@ -28,5 +28,5 @@ CI publishes the API docs and the coverage report to <https://cgriego.github.io/
 ### BGG application token
 
 The BoardGameGeek XML API requires a registered application token. Put it in
-`.secrets/bgg_application_token` (gitignored) and point `BGG_APPLICATION_TOKEN_FILE` at it.
-In production it defaults to `/etc/secrets/bgg_application_token`.
+`.secrets/bgg_application_token` (gitignored). `mise.toml` points `BGG_APPLICATION_TOKEN_FILE` at it for
+`mise run` tasks and shells where mise is activated. In production it defaults to `/etc/secrets/bgg_application_token`.
