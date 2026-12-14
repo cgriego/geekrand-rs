@@ -1,6 +1,7 @@
 //! The `/xmlapi2/thing` endpoint: details for one or more games by id.
 
 use std::num::{NonZeroI32, NonZeroU32, NonZeroUsize};
+use std::str::FromStr;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -44,18 +45,21 @@ pub struct Statistics {
 
 /// A type of thing, by BGG's name for it: `type` on things, `subtype` in collections.
 ///
-/// [`ThingType::from`] a name gives its variant, or [`Unrecognized`](Self::Unrecognized) for a name this crate
-/// doesn't know, such as a type BGG has added since. Requests send that name as it is, and each name has one
-/// value: once the crate knows it, the same call gives its variant.
+/// Parsing a name gives its variant, or [`Unrecognized`](Self::Unrecognized) for a name this crate doesn't
+/// know, such as a type BGG has added since. Requests send that name as it is, and each name has one value:
+/// once the crate knows it, the same name parses to its variant. A blank name is an error.
 ///
 /// ```
-/// use bgg::ThingType;
+/// use bgg::{Error, ThingType};
 ///
-/// assert_eq!(ThingType::from("boardgame"), ThingType::BoardGame);
+/// assert_eq!("boardgame".parse::<ThingType>()?, ThingType::BoardGame);
 ///
-/// let added_since = ThingType::from("boardgamecollectible");
+/// let added_since: ThingType = "boardgamecollectible".parse()?;
 /// assert!(matches!(added_since, ThingType::Unrecognized(_)));
 /// assert_eq!(added_since.as_str(), "boardgamecollectible");
+///
+/// assert!(matches!("".parse::<ThingType>(), Err(Error::BlankThingType)));
+/// # Ok::<(), Error>(())
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -70,7 +74,7 @@ pub enum ThingType {
 }
 
 /// A thing type name this crate doesn't recognize; [`ThingType::as_str`] gives the name. Only
-/// [`ThingType::from`] makes one, so it never holds a name that has a variant of its own.
+/// parsing a [`ThingType`] makes one, so it never holds a name that has a variant of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnrecognizedThingType(String);
 
@@ -90,10 +94,20 @@ impl ThingType {
     }
 }
 
-impl From<&str> for ThingType {
+impl FromStr for ThingType {
+    type Err = Error;
+
     /// The variant for BGG's `name`, or [`ThingType::Unrecognized`] if this crate doesn't know it.
-    fn from(name: &str) -> Self {
-        match name {
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlankThingType`] if `name` is empty or nothing but whitespace.
+    fn from_str(name: &str) -> Result<Self, Error> {
+        if name.trim().is_empty() {
+            return Err(Error::BlankThingType);
+        }
+
+        Ok(match name {
             "boardgame" => Self::BoardGame,
             "boardgameexpansion" => Self::BoardGameExpansion,
             "boardgameaccessory" => Self::BoardGameAccessory,
@@ -101,7 +115,7 @@ impl From<&str> for ThingType {
             "rpgissue" => Self::RpgIssue,
             "videogame" => Self::VideoGame,
             _ => Self::Unrecognized(UnrecognizedThingType(name.to_owned())),
-        }
+        })
     }
 }
 
@@ -282,7 +296,10 @@ impl TryFrom<RawItem> for Thing {
 
         Ok(Self {
             id: ThingId::new(raw.id),
-            thing_type: ThingType::from(raw.thing_type.as_str()),
+            thing_type: raw
+                .thing_type
+                .parse()
+                .map_err(|_| invalid("thing type is blank"))?,
             name,
             alternate_names,
             year_published: known(raw.year_published),
@@ -618,6 +635,18 @@ mod tests {
     }
 
     #[test]
+    fn a_thing_with_a_blank_type_is_a_parse_error() {
+        let xml = r#"
+            <items>
+              <item type="" id="7">
+                <name type="primary" sortindex="1" value="Card Sleeves"/>
+              </item>
+            </items>"#;
+
+        assert!(matches!(Thing::list_from_xml(xml), Err(Error::Parse(_))));
+    }
+
+    #[test]
     fn a_thing_without_a_type_is_a_parse_error() {
         let xml = r#"
             <items>
@@ -692,9 +721,22 @@ mod tests {
     }
 
     #[test]
+    fn a_blank_thing_type_is_a_blank_thing_type_error() {
+        for name in ["", "  \t"] {
+            assert!(
+                matches!(name.parse::<ThingType>(), Err(Error::BlankThingType)),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
     fn bgg_s_names_are_recognized() {
         for thing_type in RECOGNIZED {
-            assert_eq!(ThingType::from(thing_type.as_str()), thing_type);
+            assert_eq!(
+                thing_type.as_str().parse::<ThingType>().unwrap(),
+                thing_type
+            );
         }
     }
 }

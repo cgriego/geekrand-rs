@@ -69,6 +69,10 @@ pub enum Error {
     #[error("a BGG username can't be blank")]
     BlankUsername,
 
+    /// A thing type was parsed from a name that's empty or nothing but whitespace.
+    #[error("a BGG thing type can't be blank")]
+    BlankThingType,
+
     /// A `thing` request was given no ids, or more distinct ids than [`ThingQuery::MAX_IDS`](crate::ThingQuery::MAX_IDS).
     #[error(
         "a thing request takes 1 to {} distinct ids, not {count}",

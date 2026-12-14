@@ -478,7 +478,7 @@ mod tests {
     fn collection_query_sends_a_subtype_the_crate_does_not_recognize() {
         let query = CollectionQuery::new("cgriego")
             .unwrap()
-            .subtype(ThingType::from("boardgamecollectible"));
+            .subtype("boardgamecollectible".parse().unwrap());
 
         assert_eq!(
             query.pairs(),
