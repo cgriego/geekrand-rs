@@ -53,7 +53,6 @@ pub enum ThingType {
     BoardGameExpansion,
     BoardGameAccessory,
     RpgItem,
-    /// An issue of a role-playing game periodical.
     RpgIssue,
     VideoGame,
     Unrecognized(UnrecognizedThingType),
