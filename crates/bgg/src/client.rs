@@ -157,19 +157,12 @@ impl BggClient {
                     .filter(|message| !message.is_empty());
                 Err(Error::Unauthorized { message, source })
             }
-            Err(source) => {
-                let status = response.status();
-                let retry_after = retry::retry_after(response.headers());
-                if retry::is_unavailable(status, retry_after) {
-                    Err(Error::Unavailable {
-                        status,
-                        retry_after,
-                        source,
-                    })
-                } else {
-                    Err(Error::Http(source))
-                }
-            }
+            Err(source) if retry::is_unavailable(response.status()) => Err(Error::Unavailable {
+                status: response.status(),
+                retry_after: retry::retry_after(response.headers()),
+                source,
+            }),
+            Err(source) => Err(Error::Http(source)),
         }
     }
 
@@ -432,7 +425,6 @@ mod tests {
             StatusCode::BAD_REQUEST,
             StatusCode::FORBIDDEN,
             StatusCode::NOT_FOUND,
-            StatusCode::INTERNAL_SERVER_ERROR,
         ] {
             let server = MockServer::start().await;
             Mock::given(method("GET"))
@@ -451,19 +443,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_429_a_503_or_a_500_with_retry_after_is_retried_until_it_succeeds() {
-        for (status, retry_after) in [
-            (StatusCode::TOO_MANY_REQUESTS, None),
-            (StatusCode::SERVICE_UNAVAILABLE, None),
-            (StatusCode::INTERNAL_SERVER_ERROR, Some("0")),
+    async fn a_429_500_or_503_is_retried_until_it_succeeds() {
+        for status in [
+            StatusCode::TOO_MANY_REQUESTS,
+            StatusCode::INTERNAL_SERVER_ERROR,
+            StatusCode::SERVICE_UNAVAILABLE,
         ] {
-            let mut response = ResponseTemplate::new(status);
-            if let Some(seconds) = retry_after {
-                response = response.insert_header("Retry-After", seconds);
-            }
             let server = MockServer::start().await;
             Mock::given(method("GET"))
-                .respond_with(response)
+                .respond_with(ResponseTemplate::new(status))
                 .up_to_n_times(1)
                 .expect(1)
                 .mount(&server)

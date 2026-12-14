@@ -184,12 +184,12 @@ and one past the cap returns at once. Next: 202 polling; jitter waits on the liv
   last attempt, so there's no retry without a delay. Each retry then waits its turn at the rate limiter; the
   backoff itself sleeps outside the queue. After the last attempt the caller gets that attempt's error. No jitter
   yet: the rate limiter already spaces every attempt, so retries can't reach BGG together. Add it if the live
-  request interval turns out much shorter than 5 seconds, or requests come from more than one process. 429 and
-  503 become `Error::Unavailable`, with the status and the `Retry-After` in seconds, if any (the HTTP-date form is
-  ignored). A 500 does too, but only with a `Retry-After`: without one it says nothing about trying again, so
-  it's `Error::Http`, sent once. The wiki says BGG throttles with 500 or 503; check what it really sends. A
-  `Retry-After` is a minimum wait; one longer than the cap returns `Error::Unavailable` at once, never clamped to
-  retry sooner than asked. BGG's docs mention neither 429 nor `Retry-After`; both are handled as standard HTTP.
+  request interval turns out much shorter than 5 seconds, or requests come from more than one process. 429, 500
+  and 503 become `Error::Unavailable`, with the status and the `Retry-After` in seconds, if any (the HTTP-date
+  form is ignored). A 500 counts whether or not it has a `Retry-After`: BGG can answer 500 under too much load,
+  and the wiki says it throttles with 500 or 503. A `Retry-After` is a minimum wait; one longer than the cap
+  returns `Error::Unavailable` at once, never clamped to retry sooner than asked. BGG's docs mention neither 429
+  nor `Retry-After`; both are handled as standard HTTP.
 - **Timeouts:** reqwest sets none by default, so a server that stalls mid-response would hang the request
   forever. Each request has `BggClient::ATTEMPT_TIMEOUT` (30 seconds) from connecting until the whole body has
   arrived; time waiting for the rate limiter doesn't count. A timeout is `Error::Timeout`, with the time allowed
@@ -287,4 +287,4 @@ and formatting, and `cargo release` with a changelog.
 | 18 | `geekrand-web` fetches uncached collections in the background, and the page refreshes until they're cached | A pick for several uncached users takes far longer than a web request should, with requests 5 seconds apart and 202 polling. |
 | 19 | One per-attempt timeout, no separate connect timeout | The attempt timeout already runs from connecting, so a host that never answers still fails in bounded time. A connect timeout would need `reqwest::Client::builder()`, which can fail, and can't be tested without the network. |
 | 20 | A retry sleeps its backoff outside the rate limiter's queue, then queues like any request | A caller backing off holds no slot, so others' requests go ahead; the retry still keeps the interval from every other request. |
-| 21 | 429, 503, and a 500 with `Retry-After` are `Error::Unavailable`, with any `Retry-After`; no separate `Throttled` | `reqwest::Error` drops headers, so the `Retry-After` has to travel in the error. One variant says "BGG can't serve this now, try later" whether retries ran out or BGG asked for a wait past the cap; `retry_after` tells the two apart. A bare 500 says nothing about trying again, so only one with `Retry-After` counts. |
+| 21 | 429, 500 and 503 are `Error::Unavailable`, with any `Retry-After`; no separate `Throttled` | `reqwest::Error` drops headers, so the `Retry-After` has to travel in the error. One variant says "BGG can't serve this now, try later" whether retries ran out or BGG asked for a wait past the cap; `retry_after` tells the two apart. A 500 counts with or without `Retry-After`: under load it may well work later. |

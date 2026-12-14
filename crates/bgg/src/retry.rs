@@ -58,15 +58,15 @@ pub(crate) fn requested_delay(error: &Error) -> Option<Duration> {
     }
 }
 
-/// Whether a response with `status` and `retry_after` says BGG can't serve the request now but may later:
-/// 429 Too Many Requests and 503 Service Unavailable always, and 500 Internal Server Error only with a
-/// `Retry-After`, since without one it says nothing about trying again.
-pub(crate) fn is_unavailable(status: StatusCode, retry_after: Option<Duration>) -> bool {
-    match status {
-        StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE => true,
-        StatusCode::INTERNAL_SERVER_ERROR => retry_after.is_some(),
-        _ => false,
-    }
+/// Whether `status` says BGG can't serve the request now but may later: 429 Too Many Requests, 503 Service
+/// Unavailable, or 500 Internal Server Error, which BGG can answer with when it's under too much load.
+pub(crate) fn is_unavailable(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::TOO_MANY_REQUESTS
+            | StatusCode::INTERNAL_SERVER_ERROR
+            | StatusCode::SERVICE_UNAVAILABLE
+    )
 }
 
 /// How long a response's `Retry-After` header asks the client to wait, when it gives a number of seconds.
