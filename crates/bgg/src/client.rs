@@ -474,6 +474,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn collection_query_sends_a_subtype_the_crate_does_not_recognize() {
+        let query = CollectionQuery::new("cgriego")
+            .unwrap()
+            .subtype(ThingType::from("boardgamecollectible"));
+
+        assert_eq!(
+            query.pairs(),
+            [
+                ("username", "cgriego".to_owned()),
+                ("subtype", "boardgamecollectible".to_owned()),
+            ]
+        );
+    }
+
     #[tokio::test]
     async fn collection_sends_the_username_and_application_token_and_parses_the_response() {
         let server = MockServer::start().await;

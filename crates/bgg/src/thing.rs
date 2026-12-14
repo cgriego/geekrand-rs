@@ -44,8 +44,19 @@ pub struct Statistics {
 
 /// A type of thing, by BGG's name for it: `type` on things, `subtype` in collections.
 ///
-/// A name BGG sends that this crate doesn't know is kept as [`Unrecognized`](Self::Unrecognized). Only
-/// parsing a response creates one, so a request can only send names that BGG itself uses.
+/// [`ThingType::from`] a name gives its variant, or [`Unrecognized`](Self::Unrecognized) for a name this crate
+/// doesn't know, such as a type BGG has added since. Requests send that name as it is, and each name has one
+/// value: once the crate knows it, the same call gives its variant.
+///
+/// ```
+/// use bgg::ThingType;
+///
+/// assert_eq!(ThingType::from("boardgame"), ThingType::BoardGame);
+///
+/// let added_since = ThingType::from("boardgamecollectible");
+/// assert!(matches!(added_since, ThingType::Unrecognized(_)));
+/// assert_eq!(added_since.as_str(), "boardgamecollectible");
+/// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum ThingType {
@@ -58,23 +69,12 @@ pub enum ThingType {
     Unrecognized(UnrecognizedThingType),
 }
 
-/// A thing type name from BGG that this crate doesn't recognize; [`ThingType::as_str`] gives the name.
+/// A thing type name this crate doesn't recognize; [`ThingType::as_str`] gives the name. Only
+/// [`ThingType::from`] makes one, so it never holds a name that has a variant of its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnrecognizedThingType(String);
 
 impl ThingType {
-    pub(crate) fn from_bgg(name: &str) -> Self {
-        match name {
-            "boardgame" => Self::BoardGame,
-            "boardgameexpansion" => Self::BoardGameExpansion,
-            "boardgameaccessory" => Self::BoardGameAccessory,
-            "rpgitem" => Self::RpgItem,
-            "rpgissue" => Self::RpgIssue,
-            "videogame" => Self::VideoGame,
-            _ => Self::Unrecognized(UnrecognizedThingType(name.to_owned())),
-        }
-    }
-
     /// BGG's name for it.
     #[must_use]
     pub fn as_str(&self) -> &str {
@@ -86,6 +86,21 @@ impl ThingType {
             Self::RpgIssue => "rpgissue",
             Self::VideoGame => "videogame",
             Self::Unrecognized(UnrecognizedThingType(name)) => name,
+        }
+    }
+}
+
+impl From<&str> for ThingType {
+    /// The variant for BGG's `name`, or [`ThingType::Unrecognized`] if this crate doesn't know it.
+    fn from(name: &str) -> Self {
+        match name {
+            "boardgame" => Self::BoardGame,
+            "boardgameexpansion" => Self::BoardGameExpansion,
+            "boardgameaccessory" => Self::BoardGameAccessory,
+            "rpgitem" => Self::RpgItem,
+            "rpgissue" => Self::RpgIssue,
+            "videogame" => Self::VideoGame,
+            _ => Self::Unrecognized(UnrecognizedThingType(name.to_owned())),
         }
     }
 }
@@ -267,7 +282,7 @@ impl TryFrom<RawItem> for Thing {
 
         Ok(Self {
             id: ThingId::new(raw.id),
-            thing_type: ThingType::from_bgg(&raw.thing_type),
+            thing_type: ThingType::from(raw.thing_type.as_str()),
             name,
             alternate_names,
             year_published: known(raw.year_published),
@@ -679,7 +694,7 @@ mod tests {
     #[test]
     fn bgg_s_names_are_recognized() {
         for thing_type in RECOGNIZED {
-            assert_eq!(ThingType::from_bgg(thing_type.as_str()), thing_type);
+            assert_eq!(ThingType::from(thing_type.as_str()), thing_type);
         }
     }
 }

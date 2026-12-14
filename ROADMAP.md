@@ -176,8 +176,9 @@ polling; jitter waits on the live request interval.
   `Only` (`1`) or `Excluded` (`0`). Other endpoints' `=1` options are plain on/off, so they stay `bool`.
   `subtype` and `excludesubtype` take a `ThingType`, one variant per BGG name (`boardgame`, `boardgameexpansion`
   and so on), which `thing`'s `type` option takes too. Responses use it as well (`Thing::thing_type`): a name the
-  crate doesn't know is kept as `ThingType::Unrecognized`, which only parsing can create, so a request never
-  sends a name BGG didn't use. A thing with no `type` at all is a parse error, not `Unrecognized`.
+  crate doesn't know is kept as `ThingType::Unrecognized`. `ThingType::from(name)` is the one way to build one: a
+  name the crate knows gives its variant, so each name has one value, and any other name, such as a type BGG
+  added since, is sent as it is. A thing with no `type` at all is a parse error, not `Unrecognized`.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by
@@ -302,4 +303,4 @@ and formatting, and `cargo release` with a changelog.
 | 19 | One per-attempt timeout, no separate connect timeout | The attempt timeout already runs from connecting, so a host that never answers still fails in bounded time. A connect timeout would need `reqwest::Client::builder()`, which can fail, and can't be tested without the network. |
 | 20 | A retry sleeps its backoff outside the rate limiter's queue, then queues like any request | A caller backing off holds no slot, so others' requests go ahead; the retry still keeps the interval from every other request. |
 | 21 | 429, 500 and 503 are `Error::Unavailable`, with any `Retry-After`; no separate `Throttled` | `reqwest::Error` drops headers, so the `Retry-After` has to travel in the error. One variant says "BGG can't serve this now, try later" whether retries ran out or BGG asked for a wait past the cap; `retry_after` tells the two apart. A 500 counts with or without `Retry-After`: under load it may well work later. |
-| 22 | One `ThingType` for requests and responses; names it doesn't know are `Unrecognized`, built only by parsing | BGG uses the same names both ways, so one type keeps the crate faithful. Keeping the unrecognized name loses nothing, and its private constructor means a request can't invent one. A missing type stays separate from an unrecognized one. |
+| 22 | One `ThingType` for requests and responses; names it doesn't know are `Unrecognized`, built only through `ThingType::from` | BGG uses the same names both ways, so one type keeps the crate faithful. Keeping the unrecognized name loses nothing, and callers can ask for a type BGG added before the crate knows it. The private constructor keeps each name to one value: a known name always gives its variant. A missing type stays separate from an unrecognized one. |
