@@ -198,6 +198,7 @@ pub struct CollectionQuery {
     own: CollectionFilter,
     subtype: Option<ThingType>,
     excluded_subtype: Option<ThingType>,
+    stats: bool,
 }
 
 impl CollectionQuery {
@@ -217,6 +218,7 @@ impl CollectionQuery {
             own: CollectionFilter::Any,
             subtype: None,
             excluded_subtype: None,
+            stats: false,
         })
     }
 
@@ -243,6 +245,13 @@ impl CollectionQuery {
         self
     }
 
+    /// Whether to include each item's ratings and ranks (BGG's `stats=1`). Off by default.
+    #[must_use]
+    pub const fn stats(mut self, stats: bool) -> Self {
+        self.stats = stats;
+        self
+    }
+
     /// The query string's name-value pairs.
     fn pairs(&self) -> Vec<(&'static str, String)> {
         let options = [
@@ -253,6 +262,7 @@ impl CollectionQuery {
             self.excluded_subtype
                 .as_ref()
                 .map(|subtype| ("excludesubtype", subtype.as_str())),
+            self.stats.then_some(("stats", "1")),
         ];
 
         let mut pairs = vec![("username", self.username.clone())];
@@ -486,6 +496,23 @@ mod tests {
                 ("username", "cgriego".to_owned()),
                 ("subtype", "boardgamecollectible".to_owned()),
             ]
+        );
+    }
+
+    #[test]
+    fn collection_query_sends_stats_only_when_asked() {
+        let query = CollectionQuery::new("cgriego").unwrap();
+
+        assert_eq!(
+            query.clone().stats(true).pairs(),
+            [
+                ("username", "cgriego".to_owned()),
+                ("stats", "1".to_owned()),
+            ]
+        );
+        assert_eq!(
+            query.stats(false).pairs(),
+            [("username", "cgriego".to_owned())]
         );
     }
 
