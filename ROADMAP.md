@@ -157,17 +157,21 @@ Libraries use `thiserror` for typed errors; binaries use `anyhow`.
 
 ### Phase 3: `bgg` HTTP client, 202 handling and backoff
 
-**Status:** in progress. `ThingQuery`, `BggClient::thing`, `Error::Unauthorized`, the rate limiter and its queue
+**Status:** in progress. `ThingQuery`, `BggClient::thing`, `CollectionQuery` (username only so far),
+`BggClient::collection` (no 202 polling yet), `Error::Unauthorized`, the rate limiter and its queue
 depth, the per-attempt timeout with `Error::Timeout`, and retries of timeouts and `Error::Unavailable` with
 exponential backoff are done. `Error::Unavailable` keeps BGG's `Retry-After`; a retry waits at least that long,
-and one past the cap returns at once. Next: 202 polling; jitter waits on the live request interval.
+and one past the cap returns at once. Next: `CollectionQuery`'s filters, then 202 polling; jitter waits on the
+live request interval.
 
 - `BggClient { http, application_token, base_url, rate_limiter, attempt_timeout, retry_policy }`. `with_base_url`
   points it at a test server; tests in the crate set timings through its private fields, so callers get no knobs
   that make it less polite.
 - `async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error>`
   and `async fn thing(&self, query: &ThingQuery) -> Result<Vec<Thing>, Error>`. A `ThingQuery` holds
-  1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks.
+  1 to 20 distinct ids and BGG's options, such as `stats`, off unless the caller asks. A `CollectionQuery` holds
+  a username that isn't blank (`Error::BlankUsername`, so a blank one costs no request) and BGG's filters, such
+  as `own`, `subtype`, `excludesubtype` and `stats`, unset unless the caller asks.
 - **Rate limiting:** one limiter shared by every request from the client starts each request at least
   `BggClient::REQUEST_INTERVAL` (5 seconds) after the one before, in the order they asked. Callers can't change
   the interval or bypass it; tests in the crate set a shorter one. A caller that gives up, such as one cut off by

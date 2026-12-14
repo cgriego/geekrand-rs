@@ -10,7 +10,7 @@ use url::Url;
 
 use crate::rate_limit::RateLimiter;
 use crate::retry::{self, RetryPolicy};
-use crate::{ApplicationToken, Error, Thing, ThingId};
+use crate::{ApplicationToken, Collection, Error, Thing, ThingId};
 
 /// Sends requests to BGG XML API2, authorized by an [`ApplicationToken`], starting each at least
 /// [`REQUEST_INTERVAL`](Self::REQUEST_INTERVAL) after the one before.
@@ -89,6 +89,18 @@ impl BggClient {
     #[must_use]
     pub fn estimated_wait(&self) -> Duration {
         self.rate_limiter.estimated_wait()
+    }
+
+    /// Fetches the collection `query` asks for.
+    ///
+    /// # Errors
+    ///
+    /// The errors of [`thing`](Self::thing) for the request, and those of [`Collection::from_xml`] for the
+    /// response, such as [`Error::Api`] for an unknown username.
+    pub async fn collection(&self, query: &CollectionQuery) -> Result<Collection, Error> {
+        let body = self.get("collection", &query.pairs()).await?;
+
+        Collection::from_xml(&body)
     }
 
     /// Fetches the things `query` asks for.
@@ -179,6 +191,35 @@ impl BggClient {
     }
 }
 
+/// A `collection` request: whose collection, and which of its items.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionQuery {
+    username: String,
+}
+
+impl CollectionQuery {
+    /// A request for `username`'s collection, filtered as BGG filters it by default. The username is sent as
+    /// given; trimming it is up to the caller.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BlankUsername`] if `username` is empty or nothing but whitespace.
+    pub fn new(username: &str) -> Result<Self, Error> {
+        if username.trim().is_empty() {
+            return Err(Error::BlankUsername);
+        }
+
+        Ok(Self {
+            username: username.to_owned(),
+        })
+    }
+
+    /// The query string's name-value pairs.
+    fn pairs(&self) -> Vec<(&'static str, String)> {
+        vec![("username", self.username.clone())]
+    }
+}
+
 /// A `thing` request: 1 to [`MAX_IDS`](Self::MAX_IDS) distinct things, and what to include with them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThingQuery {
@@ -242,6 +283,7 @@ mod tests {
     use super::*;
 
     const THING_2013: &str = include_str!("../../../fixtures/thing_2013.xml");
+    const COLLECTION_2013: &str = include_str!("../../../fixtures/collection_2013.xml");
 
     /// The start of a response that promises 100 bytes of body and sends 6.
     const TRUNCATED: &[u8] = b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<items";
@@ -305,6 +347,54 @@ mod tests {
         let twenty_with_a_repeat = ids((1..=20).chain([1]));
 
         assert!(ThingQuery::new(&twenty_with_a_repeat).is_ok());
+    }
+
+    #[test]
+    fn a_blank_username_is_a_blank_username_error() {
+        for username in ["", "  \t"] {
+            assert!(
+                matches!(CollectionQuery::new(username), Err(Error::BlankUsername)),
+                "{username:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn collection_sends_the_username_and_application_token_and_parses_the_response() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/collection"))
+            .and(query_param("username", "cgriego"))
+            .and(header("authorization", "Bearer abc123"))
+            .respond_with(ResponseTemplate::new(200).set_body_string(COLLECTION_2013))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let collection = client(&server)
+            .collection(&CollectionQuery::new("cgriego").unwrap())
+            .await
+            .unwrap();
+
+        assert_eq!(collection, Collection::from_xml(COLLECTION_2013).unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_collection_request_that_fails_returns_its_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(404))
+            .mount(&server)
+            .await;
+
+        let result = client(&server)
+            .collection(&CollectionQuery::new("cgriego").unwrap())
+            .await;
+
+        assert!(
+            matches!(&result, Err(Error::Http(error)) if error.status() == Some(StatusCode::NOT_FOUND)),
+            "{result:?}"
+        );
     }
 
     #[test]

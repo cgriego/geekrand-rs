@@ -65,6 +65,10 @@ pub enum Error {
     #[error("HTTP request to BGG failed")]
     Http(#[source] reqwest::Error),
 
+    /// A collection request was given a username that's empty or nothing but whitespace.
+    #[error("a BGG username can't be blank")]
+    BlankUsername,
+
     /// A `thing` request was given no ids, or more distinct ids than [`ThingQuery::MAX_IDS`](crate::ThingQuery::MAX_IDS).
     #[error(
         "a thing request takes 1 to {} distinct ids, not {count}",
